@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Cloud, Sprout, Bug, Droplets, MessageCircle,
-  Bell, Settings, LogOut, Menu, X, Globe,
+  Bell, Settings, LogOut, Menu, X, Globe, TrendingUp, Sliders,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -26,6 +26,8 @@ const Navbar: React.FC<NavbarProps> = ({ sidebarOpen, onToggleSidebar }) => {
     { id: 'crop', label: t('crop_recommendation'), icon: Sprout, path: '/dashboard/crop' },
     { id: 'disease', label: t('disease_detection'), icon: Bug, path: '/dashboard/disease' },
     { id: 'irrigation', label: t('irrigation'), icon: Droplets, path: '/dashboard/irrigation' },
+    { id: 'market', label: t('market_harvest') || 'Market & Harvest', icon: TrendingUp, path: '/dashboard/market' },
+    { id: 'scenario', label: t('scenario_planner') || 'Scenario Planner', icon: Sliders, path: '/dashboard/scenario' },
     { id: 'advisory', label: t('advisories'), icon: MessageCircle, path: '/dashboard/advisory' },
     { id: 'alerts', label: t('alerts'), icon: Bell, path: '/dashboard/alerts' },
   ];

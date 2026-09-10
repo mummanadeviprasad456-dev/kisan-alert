@@ -199,7 +199,7 @@ const ExpertDashboard: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 mb-2">
                     <h4 className="text-sm font-semibold text-white">{t('respond')}</h4>
-                    <VoiceAssistant onTranscript={setResponseText} />
+                    <VoiceAssistant onTranscript={setResponseText} textToSpeak={responseText} />
                   </div>
                   <textarea
                     value={responseText}

@@ -114,6 +114,8 @@ const App: React.FC = () => {
               <Route path="crop" element={<DashboardContent />} />
               <Route path="disease" element={<DashboardContent />} />
               <Route path="irrigation" element={<DashboardContent />} />
+              <Route path="market" element={<DashboardContent />} />
+              <Route path="scenario" element={<DashboardContent />} />
               <Route path="advisory" element={<DashboardContent />} />
               <Route path="alerts" element={<DashboardContent />} />
               <Route path="users" element={<DashboardContent />} />

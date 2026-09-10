@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import axios from 'axios';
+import { calculateIrrigation } from '../services/irrigationEngine';
 
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || '';
 const BASE_URL = 'https://api.openweathermap.org/data/2.5';
@@ -105,49 +106,34 @@ export const getCurrentWeather = async (req: Request, res: Response) => {
 
 export const getIrrigationAdvice = async (req: Request, res: Response) => {
   try {
-    const { soilMoisture, temp, humidity, cropType, rainfall } = req.body;
+    const { soilMoisture, temp, humidity, cropType, growthStage, acreage, rainfall } = req.body;
 
-    // Calculate evapotranspiration estimate (simplified Hargreaves)
-    const et0 = 0.0023 * ((temp || 30) + 17.8) * Math.sqrt(Math.abs((temp || 30) - (temp ? temp - 8 : 22))) * 0.408;
+    const result = calculateIrrigation({
+      soilMoisture,
+      temp,
+      humidity,
+      cropType,
+      growthStage,
+      acreage,
+      rainfall,
+    });
 
-    const currentMoisture = soilMoisture || 40;
-    const optimalMoisture = cropType === 'rice' ? 80 : cropType === 'wheat' ? 50 : 60;
-
-    let recommendation: string;
-    let waterNeeded: number; // liters per sq meter
-    let urgency: 'low' | 'medium' | 'high' | 'critical';
-
-    if (currentMoisture >= optimalMoisture) {
-      recommendation = 'Soil moisture is adequate. No irrigation needed at this time.';
-      waterNeeded = 0;
-      urgency = 'low';
-    } else if (currentMoisture >= optimalMoisture * 0.7) {
-      recommendation = `Soil moisture is slightly below optimal. Consider light irrigation of ${(et0 * 2).toFixed(1)}mm in the next 24 hours.`;
-      waterNeeded = et0 * 2;
-      urgency = 'medium';
-    } else if (currentMoisture >= optimalMoisture * 0.4) {
-      recommendation = `Soil moisture is low. Irrigate with ${(et0 * 4).toFixed(1)}mm as soon as possible to prevent crop stress.`;
-      waterNeeded = et0 * 4;
-      urgency = 'high';
-    } else {
-      recommendation = `Critical: Soil moisture is dangerously low! Immediate irrigation of ${(et0 * 6).toFixed(1)}mm required to prevent crop damage.`;
-      waterNeeded = et0 * 6;
-      urgency = 'critical';
-    }
-
-    // Adjust for upcoming rainfall
-    if ((rainfall || 0) > 5) {
-      recommendation += ` Note: ${rainfall}mm rainfall expected. Adjust irrigation volume accordingly.`;
-      waterNeeded = Math.max(0, waterNeeded - (rainfall || 0));
-    }
-
+    // Preserve all legacy response keys so existing frontend features continue working seamlessly,
+    // while providing enhanced stage-aware ETc, Kc, and scheduling metrics.
     res.json({
-      recommendation,
-      waterNeeded: parseFloat(waterNeeded.toFixed(2)),
-      urgency,
-      et0: parseFloat(et0.toFixed(3)),
-      currentMoisture,
-      optimalMoisture,
+      recommendation: result.recommendation,
+      waterNeeded: result.waterNeededMm, // legacy key: waterNeeded
+      urgency: result.urgency,
+      et0: result.et0,
+      currentMoisture: result.currentMoisture,
+      optimalMoisture: result.optimalMoisture,
+      // Enhanced stage-aware MEDHA metrics:
+      cropCoefficientKc: result.cropCoefficientKc,
+      etc: result.etc,
+      waterNeededMm: result.waterNeededMm,
+      totalWaterNeededLiters: result.totalWaterNeededLiters,
+      stageInfo: result.stageInfo,
+      irrigationSchedule: result.irrigationSchedule,
     });
   } catch (error: any) {
     console.error('Irrigation advice error:', error.message);

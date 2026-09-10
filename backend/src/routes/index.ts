@@ -3,6 +3,13 @@ import multer from 'multer';
 import { getCurrentWeather, getIrrigationAdvice } from '../controllers/weatherController';
 import { getCropRecommendation, detectDisease, getAiAdvisory } from '../controllers/aiController';
 import { sendSMS, sendBulkAlerts } from '../controllers/smsController';
+import { getMarketPrices } from '../controllers/marketController';
+import {
+  getHarvestTiming,
+  getActionAlternatives,
+  simulateScenario,
+} from '../controllers/medhaController';
+import { getAvailableStages } from '../config/cropStages';
 
 const router = Router();
 
@@ -33,8 +40,18 @@ router.post('/ai/crop-recommendation', getCropRecommendation);
 router.post('/ai/disease-detection', upload.single('image'), detectDisease);
 router.post('/ai/advisory', getAiAdvisory);
 
+// ─── MEDHA 2026 Intelligence Routes ──────────────────────────────
+router.get('/crop-stages', (_req, res) => {
+  res.json({ stages: getAvailableStages() });
+});
+router.get('/market/prices', getMarketPrices);
+router.post('/ai/harvest-timing', getHarvestTiming);
+router.post('/ai/action-alternatives', getActionAlternatives);
+router.post('/ai/scenario-simulate', simulateScenario);
+
 // ─── SMS Routes ──────────────────────────────────────────────────
 router.post('/sms/send', sendSMS);
 router.post('/sms/bulk', sendBulkAlerts);
 
 export default router;
+

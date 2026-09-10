@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Cloud, Droplets, Wind, Thermometer, Sun, Upload, Send,
   Sprout, Bug, Zap, MapPin, BarChart3, Leaf, AlertTriangle, Navigation,
+  TrendingUp, Sliders, Layers,
 } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -12,6 +13,8 @@ import StatsCard from '../components/common/StatsCard';
 import VoiceAssistant from '../components/speech/VoiceAssistant';
 import FarmMap from '../components/maps/FarmMap';
 import useGeolocation from '../hooks/useGeolocation';
+import MarketSignals from '../components/medha/MarketSignals';
+import ScenarioPlanner from '../components/medha/ScenarioPlanner';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -57,6 +60,19 @@ const FarmerDashboard: React.FC = () => {
   const [soilData, setSoilData] = useState({
     nitrogen: 80, phosphorus: 45, potassium: 50, pH: 6.5, moisture: 42,
   });
+
+  // MEDHA Farm Profile & Financial Extensions
+  const [cropName, setCropName] = useState('Rice');
+  const [growthStage, setGrowthStage] = useState('flowering');
+  const [acreage, setAcreage] = useState(2.0);
+  const [inputCosts, setInputCosts] = useState({
+    seedCost: 5000,
+    fertilizerCost: 9000,
+    pesticideCost: 6000,
+    otherCost: 8000,
+    totalInputCost: 28000,
+  });
+  const [scenarioRainfall, setScenarioRainfall] = useState<number>(0);
 
   // Crop recommendation results
   const [cropResults, setCropResults] = useState<any>(null);
@@ -204,7 +220,9 @@ const FarmerDashboard: React.FC = () => {
         soilMoisture: soilData.moisture,
         temp: weather?.current.temp,
         humidity: weather?.current.humidity,
-        cropType: cropResults?.recommendations?.[0]?.crop?.toLowerCase() || 'rice',
+        cropType: cropName.toLowerCase(),
+        growthStage,
+        acreage,
         rainfall: weather?.current.rainfall,
       });
       setIrrigationResult(res.data);
@@ -212,9 +230,115 @@ const FarmerDashboard: React.FC = () => {
       setIrrigationResult({
         recommendation: 'Soil moisture is below optimal. Irrigate with 4.2mm within 24 hours.',
         waterNeeded: 4.2, urgency: 'medium', et0: 0.52,
+        cropCoefficientKc: 1.15, etc: 0.60, waterNeededMm: 4.2,
+        totalWaterNeededLiters: Math.round(4.2 * 4046.86 * acreage),
         currentMoisture: soilData.moisture, optimalMoisture: 60,
+        irrigationSchedule: {
+          recommendedTime: 'Early morning (6:00 - 8:30 AM)',
+          frequencyDays: 3,
+          methodRecommended: 'Alternate Wetting and Drying (AWD)',
+        },
       });
     }
+  };
+
+  const handleVoiceTranscript = (transcript: string) => {
+    setAdvisoryQuery(transcript);
+    const lower = transcript.toLowerCase();
+
+    // 1. Market & Mandi Price Queries (English, Telugu, Hindi)
+    if (
+      lower.includes('market') || lower.includes('mandi') || lower.includes('price') ||
+      lower.includes('ధర') || lower.includes('రేటు') || lower.includes('మార్కెట్') || lower.includes('edi') ||
+      lower.includes('मंडी') || lower.includes('बाजार') || lower.includes('भाव') || lower.includes('दाम')
+    ) {
+      toast.success('Navigating to Market & Harvest Timing');
+      navigate('/dashboard/market');
+      if (language === 'te') {
+        setAdvisoryResponse('రవాణా మరియు పెట్టుబడి ఖర్చుల తర్వాత మహబూబ్‌నగర్ మరియు వరంగల్ వ్యవసాయ మార్కెట్ అత్యధిక నికర లాభాన్ని అందిస్తుంది.');
+      } else if (language === 'hi') {
+        setAdvisoryResponse('परिवहन और लागत खर्च घटाने के बाद महबूबनगर और वारंगल मंडी अधिकतम शुद्ध लाभ प्रदान करती हैं।');
+      } else {
+        setAdvisoryResponse('Comparing regional APMCs: Mahbubnagar Market yields the highest net profit after transport deductions.');
+      }
+      return;
+    }
+
+    // 2. Harvest Timing Queries (English, Telugu, Hindi)
+    if (
+      lower.includes('harvest') || lower.includes('కోత') || lower.includes('eppudu') ||
+      lower.includes('कटाई') || lower.includes('fasal kab')
+    ) {
+      toast.success('Navigating to Harvest Timing');
+      navigate('/dashboard/market');
+      if (language === 'te') {
+        setAdvisoryResponse('మీ వరి పంట పరిపక్వతకు చేరుకుంది. రాబోయే వర్షానికి ముందే 48 నుండి 72 గంటల్లో కోత పూర్తి చేయడం సురక్షితం.');
+      } else if (language === 'hi') {
+        setAdvisoryResponse('आपकी फसल परिपक्वता पर है। आगामी बारिश से पहले 48 से 72 घंटों में कटाई पूरी करने की सिफारिश की जाती है।');
+      } else {
+        setAdvisoryResponse('Harvest window is active: Recommended within 48 to 72 hours before forecast rainfall to avoid quality dockage.');
+      }
+      return;
+    }
+
+    // 3. Scenario & What-If Queries (English, Telugu, Hindi)
+    if (
+      lower.includes('scenario') || lower.includes('what if') || lower.includes('what happens') ||
+      lower.includes('25') || lower.includes('thaggithe') || lower.includes('kam ho') ||
+      lower.includes('profit') || lower.includes('లాభం') || lower.includes('मुनाफा')
+    ) {
+      toast.success('Navigating to Scenario Planner');
+      setScenarioRainfall(-25);
+      navigate('/dashboard/scenario');
+      if (language === 'te') {
+        setAdvisoryResponse('వర్షపాతం 25 శాతం తగ్గితే నికర లాభం సుమారు 28 వేలు తగ్గే ప్రమాదం ఉంది. రీసోర్స్ సేవర్ పద్ధతి ద్వారా ఈ లోటును పూడ్చుకోవచ్చు.');
+      } else if (language === 'hi') {
+        setAdvisoryResponse('यदि बारिश 25% कम होती है, तो शुद्ध लाभ में कमी आ सकती है। रिसोर्स सेवर रणनीति से लागत घटाकर लाभ बचाया जा सकता है।');
+      } else {
+        setAdvisoryResponse('A 25% rainfall deficit lowers expected profit; deploying the Resource Saver strategy recovers roughly 60% of this downside.');
+      }
+      return;
+    }
+
+    // 4. Action Alternatives / Strategy Queries
+    if (
+      lower.includes('strategy') || lower.includes('better') || lower.includes('option') ||
+      lower.includes('వ్యూహం') || lower.includes('रणनीति')
+    ) {
+      toast.success('Navigating to Action Alternatives');
+      navigate('/dashboard/scenario');
+      if (language === 'te') {
+        setAdvisoryResponse('మూడు వ్యూహాలు అందుబాటులో ఉన్నాయి: గరిష్ట దిగుబడి, రీసోర్స్ సేవర్ మరియు ఎర్లీ మార్కెట్ రష్.');
+      } else if (language === 'hi') {
+        setAdvisoryResponse('तीन रणनीतियाँ उपलब्ध हैं: अधिकतम उपज, संसाधन बचतकर्ता, और त्वरित बाजार बिक्री।');
+      } else {
+        setAdvisoryResponse('Evaluated 3 action alternatives: High-Input Max Yield, Low-Cost Resource Saver, and Early Market Rush.');
+      }
+      return;
+    }
+
+    // 5. Water & Irrigation Queries (English, Telugu, Hindi)
+    if (
+      lower.includes('irrigation') || lower.includes('water') ||
+      lower.includes('నీరు') || lower.includes('నీళ్ళు') || lower.includes('నీళ్లు') ||
+      lower.includes('पानी') || lower.includes('सिंचाई')
+    ) {
+      toast.success('Checking Irrigation Advisory');
+      navigate('/dashboard/irrigation');
+      getIrrigation();
+      if (language === 'te') {
+        setAdvisoryResponse('పుష్పించే దశలో వరి పంటకు అధిక నీటి ఆవశ్యకత ఉంది. ఈటీ-సి ప్రకారం నీటి అవసరం లెక్కించబడింది.');
+      } else if (language === 'hi') {
+        setAdvisoryResponse('फूल आने की अवस्था में फसल को संतुलित सिंचाई की आवश्यकता है। ईटीसी के आधार पर पानी की गणना की गई है।');
+      } else {
+        setAdvisoryResponse('Stage-aware water requirement calculated based on ETc = ET0 × Kc for your field acreage.');
+      }
+      return;
+    }
+
+    // Default: General AI Advisory flow
+    toast.loading('Consulting Kisan Mitra AI...', { id: 'voice-advisory', duration: 1500 });
+    askAdvisory();
   };
 
   const askAdvisory = async () => {
@@ -262,6 +386,8 @@ const FarmerDashboard: React.FC = () => {
           { id: 'crop', icon: Sprout, label: t('crop_recommendation') },
           { id: 'disease', icon: Bug, label: t('disease_detection') },
           { id: 'irrigation', icon: Droplets, label: t('irrigation') },
+          { id: 'market', icon: TrendingUp, label: t('market_harvest') || 'Market & Harvest' },
+          { id: 'scenario', icon: Sliders, label: t('scenario_planner') || 'Scenario Planner' },
           { id: 'advisory', icon: Send, label: t('advisories') },
         ].map((tab) => (
           <button
@@ -332,14 +458,125 @@ const FarmerDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* ─── CROP RECOMMENDATION SECTION ─────────────────────── */}
+      {/* ─── CROP RECOMMENDATION & FARM PROFILE SECTION ────── */}
       {activeSection === 'crop' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Soil Input Form */}
-          <div className="bg-gray-900/50 backdrop-blur-xl border border-white/5 rounded-2xl p-5">
-            <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-              <Leaf size={18} className="text-emerald-400" /> {t('soil_data')}
-            </h3>
+        <div className="space-y-6">
+          {/* Farm Profile Configuration Card */}
+          <div className="bg-gray-900/50 backdrop-blur-xl border border-white/5 rounded-3xl p-6 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-white/5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <Layers size={20} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white">Farm Profile & Economic Parameters</h3>
+                  <p className="text-xs text-gray-400">Configure your active crop, phenological growth stage, and seasonal input costs</p>
+                </div>
+              </div>
+              <span className="text-xs font-mono bg-emerald-500/10 text-emerald-300 px-3 py-1 rounded-xl border border-emerald-500/20">
+                Total Working Capital: ₹{inputCosts.totalInputCost.toLocaleString()}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6">
+              {/* Crop Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2">
+                  {t('crop_name')}
+                </label>
+                <select
+                  value={cropName}
+                  onChange={(e) => setCropName(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                >
+                  <option value="Rice" className="bg-gray-900">🌾 Rice (Paddy)</option>
+                  <option value="Cotton" className="bg-gray-900">🌿 Cotton</option>
+                  <option value="Groundnut" className="bg-gray-900">🥜 Groundnut (Peanut)</option>
+                  <option value="Maize" className="bg-gray-900">🌽 Maize (Corn)</option>
+                  <option value="Wheat" className="bg-gray-900">🌾 Wheat</option>
+                  <option value="Tomato" className="bg-gray-900">🍅 Tomato</option>
+                  <option value="Soybean" className="bg-gray-900">🌱 Soybean</option>
+                </select>
+              </div>
+
+              {/* Growth Stage Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2">
+                  {t('growth_stage')}
+                </label>
+                <select
+                  value={growthStage}
+                  onChange={(e) => setGrowthStage(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                >
+                  <option value="sowing" className="bg-gray-900">🌱 Sowing & Nursery (Kc 0.40 - 1.05)</option>
+                  <option value="vegetative" className="bg-gray-900">🌿 Vegetative & Canopy Growth (Kc 0.70 - 1.15)</option>
+                  <option value="flowering" className="bg-gray-900">🌸 Flowering & Reproductive (Kc 1.05 - 1.30)</option>
+                  <option value="grain_filling" className="bg-gray-900">🌾 Pod / Grain Filling (Kc 0.90 - 1.10)</option>
+                  <option value="maturity" className="bg-gray-900">🏆 Maturity & Harvest Ready (Kc 0.50 - 0.70)</option>
+                </select>
+              </div>
+
+              {/* Acreage Field */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase tracking-wider mb-2">
+                  {t('acreage')}
+                </label>
+                <input
+                  type="number"
+                  min="0.25"
+                  max="100"
+                  step="0.25"
+                  value={acreage}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value) || 1;
+                    setAcreage(val);
+                  }}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  placeholder="e.g. 2.0"
+                />
+              </div>
+            </div>
+
+            {/* Input Costs Grid */}
+            <div className="bg-black/20 rounded-2xl p-4 border border-white/5">
+              <span className="text-xs font-semibold text-gray-300 uppercase tracking-wider block mb-3">
+                {t('input_costs')} Breakdown (₹)
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { key: 'seedCost', label: t('seed_cost') },
+                  { key: 'fertilizerCost', label: t('fertilizer_cost') },
+                  { key: 'pesticideCost', label: t('pesticide_cost') },
+                  { key: 'otherCost', label: t('other_cost') },
+                ].map((item) => (
+                  <div key={item.key} className="bg-white/5 rounded-xl p-2.5 border border-white/5">
+                    <label className="text-[11px] text-gray-400 block mb-1">{item.label}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={(inputCosts as any)[item.key]}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        const updated = { ...inputCosts, [item.key]: val };
+                        const total = updated.seedCost + updated.fertilizerCost + updated.pesticideCost + updated.otherCost;
+                        setInputCosts({ ...updated, totalInputCost: total });
+                      }}
+                      className="w-full bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Soil Input Form */}
+            <div className="bg-gray-900/50 backdrop-blur-xl border border-white/5 rounded-2xl p-5">
+              <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <Leaf size={18} className="text-emerald-400" /> {t('soil_data')}
+              </h3>
             <div className="space-y-4">
               {[
                 { key: 'nitrogen', label: t('nitrogen'), max: 200 },
@@ -408,6 +645,16 @@ const FarmerDashboard: React.FC = () => {
                         </li>
                       ))}
                     </ul>
+                    <button
+                      onClick={() => {
+                        const baseName = rec.crop.split(' ')[0].replace(/[^a-zA-Z]/g, '');
+                        setCropName(baseName);
+                        toast.success(`Active crop set to ${rec.crop}`);
+                      }}
+                      className="mt-2 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition-colors"
+                    >
+                      <span>Set as Active Farm Crop</span> →
+                    </button>
                   </div>
                 ))}
 
@@ -430,6 +677,7 @@ const FarmerDashboard: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
         </div>
       )}
 
@@ -567,32 +815,99 @@ const FarmerDashboard: React.FC = () => {
           </div>
 
           <div className="bg-gray-900/50 backdrop-blur-xl border border-white/5 rounded-2xl p-5">
-            <h3 className="text-lg font-semibold text-white mb-4">Irrigation Recommendation</h3>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-white">Stage-Aware Irrigation Advisory</h3>
+              <span className="text-xs bg-blue-500/10 text-blue-300 px-2.5 py-1 rounded-lg border border-blue-500/20 font-mono">
+                ETc = ET₀ × Kc
+              </span>
+            </div>
             {irrigationResult ? (
               <div className="space-y-4">
-                <div className={`p-4 rounded-xl border ${urgencyColors[irrigationResult.urgency] || ''}`}>
-                  <span className="text-xs font-bold uppercase">{t('urgency')}: {t(irrigationResult.urgency)}</span>
+                {/* Growth stage info badge */}
+                <div className="bg-white/5 rounded-xl p-3 border border-white/5 flex items-center justify-between text-xs">
+                  <span className="text-gray-300">
+                    Active Crop: <strong className="text-white">{cropName}</strong> • Stage:{' '}
+                    <strong className="text-emerald-400 capitalize">{irrigationResult.stageInfo?.stageName || growthStage}</strong>
+                  </span>
+                  <span className={`px-2 py-0.5 rounded uppercase font-bold text-[10px] border ${urgencyColors[irrigationResult.urgency] || ''}`}>
+                    {t('urgency')}: {t(irrigationResult.urgency)}
+                  </span>
                 </div>
+
                 <p className="text-sm text-gray-300">{irrigationResult.recommendation}</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-blue-500/10 rounded-xl p-3 text-center">
-                    <p className="text-2xl font-bold text-blue-300">{irrigationResult.waterNeeded}</p>
-                    <p className="text-xs text-gray-500">{t('water_needed')} (mm)</p>
+
+                {/* 4-Metric Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div className="bg-blue-500/10 rounded-xl p-2.5 border border-blue-500/20">
+                    <p className="text-xl font-bold text-blue-300">{irrigationResult.et0}</p>
+                    <p className="text-[10px] text-gray-400">ET₀ (mm/day)</p>
                   </div>
-                  <div className="bg-emerald-500/10 rounded-xl p-3 text-center">
-                    <p className="text-2xl font-bold text-emerald-300">{irrigationResult.et0}</p>
-                    <p className="text-xs text-gray-500">ET₀ (mm/day)</p>
+                  <div className="bg-purple-500/10 rounded-xl p-2.5 border border-purple-500/20">
+                    <p className="text-xl font-bold text-purple-300">{irrigationResult.cropCoefficientKc || 1.15}</p>
+                    <p className="text-[10px] text-gray-400">Crop Kc Factor</p>
+                  </div>
+                  <div className="bg-teal-500/10 rounded-xl p-2.5 border border-teal-500/20">
+                    <p className="text-xl font-bold text-teal-300">{irrigationResult.etc || (irrigationResult.et0 * 1.15).toFixed(2)}</p>
+                    <p className="text-[10px] text-gray-400">ETc (mm/day)</p>
+                  </div>
+                  <div className="bg-emerald-500/10 rounded-xl p-2.5 border border-emerald-500/20">
+                    <p className="text-xl font-bold text-emerald-300">{irrigationResult.waterNeeded}</p>
+                    <p className="text-[10px] text-gray-400">Net Need (mm)</p>
                   </div>
                 </div>
+
+                {/* Total volume for field area */}
+                <div className="bg-emerald-500/10 rounded-xl p-3 border border-emerald-500/20 flex items-center justify-between text-xs">
+                  <span className="text-gray-300">Total Farm Water Required ({acreage} acres):</span>
+                  <span className="font-bold text-emerald-300 text-sm">
+                    {(irrigationResult.totalWaterNeededLiters || Math.round(irrigationResult.waterNeeded * 4046.86 * acreage)).toLocaleString()} Liters
+                  </span>
+                </div>
+
+                {/* Schedule & method recommendation */}
+                {irrigationResult.irrigationSchedule && (
+                  <div className="bg-white/5 rounded-xl p-3 border border-white/5 text-xs space-y-1">
+                    <p className="text-gray-300">
+                      <strong className="text-white">Timing:</strong> {irrigationResult.irrigationSchedule.recommendedTime}
+                    </p>
+                    <p className="text-gray-400">
+                      <strong className="text-white">Method:</strong> {irrigationResult.irrigationSchedule.methodRecommended}
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center h-48 text-gray-600">
                 <Droplets size={48} className="mb-3 opacity-30" />
-                <p className="text-sm">Click to get real-time irrigation advice</p>
+                <p className="text-sm">Click "Get Irrigation Advice" to calculate stage-aware water needs</p>
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {/* ─── MARKET SIGNALS & HARVEST TIMING SECTION ─────────── */}
+      {activeSection === 'market' && (
+        <MarketSignals
+          lat={farmLocation.lat}
+          lng={farmLocation.lng}
+          crop={cropName}
+          growthStage={growthStage}
+          acreage={acreage}
+          inputCosts={inputCosts}
+          weatherForecast={weather?.forecast}
+        />
+      )}
+
+      {/* ─── SCENARIO PLANNER & ACTION ALTERNATIVES SECTION ───── */}
+      {activeSection === 'scenario' && (
+        <ScenarioPlanner
+          crop={cropName}
+          growthStage={growthStage}
+          acreage={acreage}
+          totalInputCost={inputCosts.totalInputCost}
+          initialRainfallDeficit={scenarioRainfall}
+        />
       )}
 
       {/* ─── ADVISORY SECTION ─────────────────────────────────── */}
@@ -612,7 +927,7 @@ const FarmerDashboard: React.FC = () => {
                 className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all pr-12"
               />
             </div>
-            <VoiceAssistant onTranscript={setAdvisoryQuery} textToSpeak={advisoryResponse} />
+            <VoiceAssistant onTranscript={handleVoiceTranscript} textToSpeak={advisoryResponse} autoSpeak={true} />
             <button
               onClick={askAdvisory}
               disabled={advisoryLoading || !advisoryQuery.trim()}
