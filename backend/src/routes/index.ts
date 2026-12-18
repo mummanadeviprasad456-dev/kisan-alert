@@ -6,6 +6,17 @@ import { sendSMS, sendBulkAlerts } from '../controllers/smsController';
 import { getMarketPrices } from '../controllers/marketController';
 import { evaluateAlerts } from '../controllers/alertController';
 import {
+  getFarmerProfile,
+  upsertFarmerProfile,
+  getFarmerAlerts,
+  evaluateAndPersistFarmerAlerts,
+  updateAlertReadStatus,
+  registerPushSubscription,
+  removePushSubscription,
+  processScheduledAlerts,
+} from '../controllers/farmerController';
+import { verifyFirebaseAuth, verifyCronOrAdmin, requireRoles, createRateLimiter } from '../middleware/auth';
+import {
   getHarvestTiming,
   getActionAlternatives,
   simulateScenario,
@@ -88,12 +99,23 @@ router.post('/ai/harvest-timing', getHarvestTiming);
 router.post('/ai/action-alternatives', getActionAlternatives);
 router.post('/ai/scenario-simulate', simulateScenario);
 
-// ─── Alerts Routes ───────────────────────────────────────────────
-router.post('/alerts/evaluate', evaluateAlerts);
+const farmerRateLimiter = createRateLimiter(60 * 1000, 60);
 
-// ─── SMS Routes ──────────────────────────────────────────────────
-router.post('/sms/send', sendSMS);
-router.post('/sms/bulk', sendBulkAlerts);
+// ─── Alerts & Authenticated Farmer R1 Routes ─────────────────────
+router.post('/alerts/evaluate', farmerRateLimiter, evaluateAlerts);
+router.post('/alerts/process', verifyCronOrAdmin, processScheduledAlerts);
+
+router.get('/farmer/profile', verifyFirebaseAuth, farmerRateLimiter, getFarmerProfile);
+router.put('/farmer/profile', verifyFirebaseAuth, farmerRateLimiter, upsertFarmerProfile);
+router.get('/farmer/alerts', verifyFirebaseAuth, farmerRateLimiter, getFarmerAlerts);
+router.post('/farmer/alerts/evaluate', verifyFirebaseAuth, farmerRateLimiter, evaluateAndPersistFarmerAlerts);
+router.patch('/farmer/alerts/:alertId/read', verifyFirebaseAuth, farmerRateLimiter, updateAlertReadStatus);
+router.post('/farmer/push-subscriptions', verifyFirebaseAuth, farmerRateLimiter, registerPushSubscription);
+router.delete('/farmer/push-subscriptions/:id', verifyFirebaseAuth, farmerRateLimiter, removePushSubscription);
+
+// ─── SMS Routes (restricted to admin/expert roles) ───────────────
+router.post('/sms/send', verifyFirebaseAuth, requireRoles(['admin', 'expert']), farmerRateLimiter, sendSMS);
+router.post('/sms/bulk', verifyFirebaseAuth, requireRoles(['admin', 'expert']), farmerRateLimiter, sendBulkAlerts);
 
 export default router;
 

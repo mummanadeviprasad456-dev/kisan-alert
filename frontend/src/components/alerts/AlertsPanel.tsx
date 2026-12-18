@@ -7,8 +7,10 @@ import {
   collection, doc, getDocs, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import { db } from '../../firebase/config';
+import app, { db } from '../../firebase/config';
+import { getMessaging, getToken, isSupported as isMessagingSupported } from 'firebase/messaging';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -23,9 +25,13 @@ export type AlertCategory =
 
 export interface AlertItem {
   id: string;
+  alertId?: string;
   userId?: string;
   title: string;
+  message?: string;
   description: string;
+  recommendedAction?: string;
+  language?: string;
   severity: AlertSeverity;
   category: AlertCategory;
   affectedCrop: string;
@@ -36,6 +42,7 @@ export interface AlertItem {
   createdAt: string;
   expiresAt: string;
   read: boolean;
+  readStatus?: 'unread' | 'read';
   archived: boolean;
 }
 
@@ -44,6 +51,7 @@ interface AlertsPanelProps {
   lon: number | null;
   locationName?: string;
   crop: string;
+  sowingDate?: string;
   growthStage: string;
   acreage: number;
   soil: {
@@ -82,25 +90,84 @@ const isExpired = (expiresAt: string, nowMs: number): boolean => {
   return Number.isFinite(ts) && ts <= nowMs;
 };
 
+const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
+
+const isWithin30Days = (createdAt: string, nowMs: number): boolean => {
+  const ts = Date.parse(createdAt);
+  return !Number.isFinite(ts) || nowMs - ts <= THIRTY_DAYS_MS;
+};
+
 const AlertsPanel: React.FC<AlertsPanelProps> = ({
   lat,
   lon,
   locationName,
   crop,
+  sowingDate,
   growthStage,
   acreage,
   soil,
   weather,
 }) => {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const { language, setLanguage } = useLanguage();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [smsConfigured, setSmsConfigured] = useState<boolean>(false);
+  const [fcmRegistered, setFcmRegistered] = useState<boolean>(false);
+  const [pushStatus, setPushStatus] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
 
   const [viewTab, setViewTab] = useState<'active' | 'history'>('active');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
+
+  const enableBrowserPush = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      toast.error('Browser notifications are not supported on this device.');
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      setPushStatus(permission);
+      if (permission !== 'granted') {
+        toast.error('Notification permission was not granted.');
+        return;
+      }
+
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        const vapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+        const messagingSupported = await isMessagingSupported().catch(() => false);
+        if (vapidKey && messagingSupported && user) {
+          const messaging = getMessaging(app);
+          const fcmToken = await getToken(messaging, {
+            vapidKey,
+            serviceWorkerRegistration: reg,
+          });
+          if (fcmToken) {
+            const authToken = await user.getIdToken();
+            await axios.post(
+              `${API_URL}/farmer/push-subscriptions`,
+              { type: 'fcm', token: fcmToken },
+              { headers: { Authorization: `Bearer ${authToken}` } }
+            );
+            setFcmRegistered(true);
+            toast.success('FCM push subscription registered');
+            return;
+          }
+        }
+      }
+      setFcmRegistered(false);
+      toast.success('Browser permission granted (remote FCM requires VAPID key + sign-in)');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to enable browser notifications.');
+    }
+  };
 
   const syncAlerts = useCallback(async () => {
     setLoading(true);
@@ -113,14 +180,40 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         lon,
         locationName,
         crop,
+        sowingDate,
         growthStage,
         acreage,
         soil,
         weather,
+        language,
       });
 
+      setSmsConfigured(Boolean(res.data?.smsConfigured));
       const evaluated: AlertItem[] = res.data?.alerts || [];
       const nowMs = Date.now();
+
+      if (user) {
+        try {
+          const token = await user.getIdToken();
+          await axios
+            .put(
+              `${API_URL}/farmer/profile`,
+              {
+                name: profile?.name || user.displayName || 'Farmer',
+                preferredLanguage: language === 'te' || language === 'hi' ? language : 'en',
+                activeCrop: crop,
+                sowingDate: sowingDate || '',
+                ...(lat !== null && lon !== null ? { location: { lat, lon, name: locationName } } : {}),
+              },
+              { headers: { Authorization: `Bearer ${token}` } }
+            )
+            .catch(() => {
+              // Non-blocking if backend Firebase Admin credentials are absent in local dev
+            });
+        } catch {
+          // ignore token retrieval errors
+        }
+      }
 
       if (user) {
         try {
@@ -272,13 +365,17 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   };
 
   const nowMs = Date.now();
-  const activeAlerts = useMemo(
-    () => alerts.filter((a) => !a.archived && !isExpired(a.expiresAt, nowMs)),
+  const within30DaysAlerts = useMemo(
+    () => alerts.filter((a) => isWithin30Days(a.createdAt, nowMs)),
     [alerts, nowMs]
   );
+  const activeAlerts = useMemo(
+    () => within30DaysAlerts.filter((a) => !a.archived && !isExpired(a.expiresAt, nowMs)),
+    [within30DaysAlerts, nowMs]
+  );
   const historyAlerts = useMemo(
-    () => alerts.filter((a) => a.archived || isExpired(a.expiresAt, nowMs)),
-    [alerts, nowMs]
+    () => within30DaysAlerts,
+    [within30DaysAlerts]
   );
 
   const unreadCount = useMemo(
@@ -316,6 +413,24 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Alert language"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as 'en' | 'te' | 'hi')}
+            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+          >
+            <option value="en">English</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => void enableBrowserPush()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#EDF3F0] hover:bg-[#245C45] hover:text-white border border-[#245C45]/20 text-[#245C45] transition-colors"
+          >
+            <Bell size={13} />
+            {pushStatus === 'granted' ? 'Push Enabled' : 'Enable Push'}
+          </button>
           <button
             type="button"
             onClick={() => void syncAlerts()}
@@ -377,7 +492,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             }`}
           >
             <Archive size={12} />
-            Alert History ({historyAlerts.length})
+            30-Day History ({historyAlerts.length})
           </button>
         </div>
 
@@ -467,7 +582,12 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 )}
               </div>
 
-              <p className="text-xs text-[#252B27]/90 leading-relaxed">{alert.description}</p>
+              <p className="text-xs text-[#252B27]/90 leading-relaxed">{alert.message || alert.description}</p>
+              {alert.recommendedAction && (
+                <p className="text-xs text-[#245C45] font-medium mt-1.5">
+                  Recommended Action: {alert.recommendedAction}
+                </p>
+              )}
 
               <div className="mt-2.5 pt-2 border-t border-black/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#788078]">
                 <div className="flex flex-wrap items-center gap-3">
@@ -494,8 +614,19 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
       {/* Notification Delivery Status */}
       <div className="pt-2 border-t border-[#E5E9E5] text-[11px] text-[#788078] flex flex-wrap items-center justify-between gap-2">
-        <span>Delivery Mode: In-app notifications active.</span>
-        <span>Browser Push (FCM): Not configured (requires Service Worker + VAPID key + Notification permission).</span>
+        <span>
+          Push:{' '}
+          {fcmRegistered
+            ? 'FCM token registered (Service Worker /sw.js)'
+            : pushStatus === 'granted'
+              ? 'Browser permission granted only (remote FCM not configured)'
+              : pushStatus === 'denied'
+                ? 'Blocked by browser'
+                : 'Not enabled (click Enable Push)'}
+        </span>
+        <span>
+          SMS (Twilio): {smsConfigured ? 'Configured on server' : 'Unavailable (Twilio credentials not set)'}
+        </span>
       </div>
     </div>
   );
