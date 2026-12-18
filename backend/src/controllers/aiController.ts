@@ -293,7 +293,29 @@ Return ONLY valid JSON without extra commentary.`;
       imageUrl,
     });
   } catch (error: any) {
-    console.error('Disease detection error:', error?.message || 'Unknown error');
+    const statusCode =
+      typeof error?.status === 'number'
+        ? error.status
+        : /\[503\b|503 Service Unavailable/i.test(error?.message || '')
+          ? 503
+          : /\[429\b|429 Too Many Requests/i.test(error?.message || '')
+            ? 429
+            : null;
+
+    console.error('Disease detection error:', statusCode ? `HTTP ${statusCode}` : 'AI request failed');
+
+    if (statusCode === 503) {
+      return res.status(503).json({
+        error: 'AI disease detection service is temporarily busy due to high demand. Please try again shortly.',
+      });
+    }
+
+    if (statusCode === 429) {
+      return res.status(429).json({
+        error: 'AI service rate limit reached. Please wait a moment and try again.',
+      });
+    }
+
     return res.status(502).json({
       error: 'Failed to analyze crop image with AI service. Please try again shortly.',
     });

@@ -6,6 +6,8 @@ const BASE_URL = 'https://api.openweathermap.org/data/2.5';
 
 // Mock weather data for when API key is not available
 const getMockWeather = (lat: number, lon: number) => ({
+  isDemo: true,
+  source: 'demo' as const,
   current: {
     temp: 28 + Math.random() * 8,
     feels_like: 30 + Math.random() * 5,
@@ -57,11 +59,14 @@ export const getCurrentWeather = async (req: Request, res: Response) => {
 
     const current = currentRes.data;
     const forecast = forecastRes.data;
+    const timezoneOffsetSec = typeof forecast?.city?.timezone === 'number' ? forecast.city.timezone : 0;
 
-    // Process 5-day forecast into daily summaries
+    // Process 5-day forecast into daily summaries using city's local timezone offset
     const dailyMap = new Map<string, any>();
     for (const item of forecast.list) {
-      const date = item.dt_txt.split(' ')[0];
+      const date = typeof item.dt === 'number'
+        ? new Date((item.dt + timezoneOffsetSec) * 1000).toISOString().split('T')[0]
+        : item.dt_txt.split(' ')[0];
       if (!dailyMap.has(date)) {
         dailyMap.set(date, {
           date,
@@ -76,10 +81,13 @@ export const getCurrentWeather = async (req: Request, res: Response) => {
         const existing = dailyMap.get(date);
         existing.temp_max = Math.max(existing.temp_max, item.main.temp_max);
         existing.temp_min = Math.min(existing.temp_min, item.main.temp_min);
+        existing.rain_chance = Math.max(existing.rain_chance, item.pop ? Math.round(item.pop * 100) : 0);
       }
     }
 
     res.json({
+      isDemo: false,
+      source: 'openweathermap',
       current: {
         temp: current.main.temp,
         feels_like: current.main.feels_like,

@@ -20,6 +20,8 @@ import AlertsPanel from '../components/alerts/AlertsPanel';
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 interface WeatherData {
+  isDemo?: boolean;
+  source?: string;
   current: {
     temp: number;
     feels_like: number;
@@ -43,6 +45,88 @@ interface WeatherData {
   location: { lat: number; lon: number; name: string };
 }
 
+const MAX_INPUT_IMAGE_BYTES = 10 * 1024 * 1024;
+const SERVERLESS_TARGET_IMAGE_BYTES = 3.5 * 1024 * 1024;
+const SERVERLESS_HARD_IMAGE_BYTES = 4.2 * 1024 * 1024;
+
+const formatForecastDate = (dateStr: string): string => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  const parsed = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
+};
+
+const compressImageForUpload = async (
+  file: File,
+  targetBytes: number = SERVERLESS_TARGET_IMAGE_BYTES,
+  hardLimitBytes: number = SERVERLESS_HARD_IMAGE_BYTES
+): Promise<File> => {
+  if (file.size <= targetBytes) {
+    return file;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Failed to load image for compression.'));
+      el.src = objectUrl;
+    });
+
+    const encodeAt = (maxDim: number, quality: number): Promise<Blob> => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const width = Math.max(1, Math.round(img.width * scale));
+      const height = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return Promise.reject(new Error('Canvas 2D context is unavailable for image compression.'));
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      return new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('Image compression failed.'))),
+          'image/jpeg',
+          quality
+        );
+      });
+    };
+
+    const attempts: Array<[number, number]> = [
+      [1600, 0.85],
+      [1600, 0.72],
+      [1280, 0.65],
+      [1024, 0.55],
+    ];
+
+    let bestBlob: Blob | null = null;
+    for (const [maxDim, quality] of attempts) {
+      const blob = await encodeAt(maxDim, quality);
+      bestBlob = blob;
+      if (blob.size <= targetBytes) {
+        break;
+      }
+    }
+
+    if (!bestBlob || bestBlob.size > hardLimitBytes) {
+      throw new Error('Image is too large even after compression. Please upload a photo under 4 MB.');
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'crop-image';
+    return new File([bestBlob], `${baseName}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+};
+
 const FarmerDashboard: React.FC = () => {
   const { t } = useLanguage();
   const { language } = useLanguage();
@@ -54,6 +138,7 @@ const FarmerDashboard: React.FC = () => {
   const path = location.pathname.split('/').pop() || 'overview';
   const activeSection = (path === 'dashboard' || path === 'weather') ? 'overview' : path;
   const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
   const [savedFarmLocation, setSavedFarmLocation] = useState<{ lat: number; lng: number } | null>(() => {
     try {
       const raw = localStorage.getItem('kisan_saved_farm_location');
@@ -156,26 +241,14 @@ const FarmerDashboard: React.FC = () => {
   }, [gpsError]);
 
   const fetchWeather = async (lat: number, lng: number) => {
+    setWeatherError(null);
     try {
       const res = await axios.get(`${API_URL}/weather`, { params: { lat, lon: lng } });
       setWeather(res.data);
-    } catch (error) {
-      // Use mock weather data if API is down
-      setWeather({
-        current: {
-          temp: 32, feels_like: 35, humidity: 68, pressure: 1012,
-          wind_speed: 5.2, description: 'Partly Cloudy', icon: '02d',
-          rainfall: 2.5, uv_index: 7,
-        },
-        forecast: [
-          { date: '2026-07-05', temp_max: 35, temp_min: 24, humidity: 72, description: 'Sunny', icon: '01d', rain_chance: 10 },
-          { date: '2026-07-06', temp_max: 33, temp_min: 23, humidity: 78, description: 'Cloudy', icon: '04d', rain_chance: 45 },
-          { date: '2026-07-07', temp_max: 29, temp_min: 22, humidity: 85, description: 'Light Rain', icon: '10d', rain_chance: 80 },
-          { date: '2026-07-08', temp_max: 31, temp_min: 23, humidity: 70, description: 'Sunny', icon: '01d', rain_chance: 15 },
-          { date: '2026-07-09', temp_max: 34, temp_min: 25, humidity: 65, description: 'Clear', icon: '01d', rain_chance: 5 },
-        ],
-        location: { lat, lon: lng, name: 'Hyderabad' },
-      });
+    } catch (error: any) {
+      setWeather(null);
+      const msg = error?.response?.data?.error || 'Live weather forecast is currently unavailable. Please try again later.';
+      setWeatherError(msg);
     }
   };
 
@@ -223,7 +296,7 @@ const FarmerDashboard: React.FC = () => {
     }
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -234,7 +307,7 @@ const FarmerDashboard: React.FC = () => {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size > MAX_INPUT_IMAGE_BYTES) {
       const msg = 'Image size must be 10MB or less.';
       setDiseaseError(msg);
       toast.error(msg);
@@ -243,10 +316,26 @@ const FarmerDashboard: React.FC = () => {
 
     setDiseaseError(null);
     setDiseaseResult(null);
-    setSelectedImage(file);
+
+    let uploadFile = file;
+    if (file.size > SERVERLESS_TARGET_IMAGE_BYTES) {
+      try {
+        uploadFile = await compressImageForUpload(file);
+        toast.success('Large image optimized for upload');
+      } catch (err: any) {
+        const msg = err?.message || 'Could not compress image for upload. Please choose a smaller photo (under 4 MB).';
+        setSelectedImage(null);
+        setImagePreview('');
+        setDiseaseError(msg);
+        toast.error(msg);
+        return;
+      }
+    }
+
+    setSelectedImage(uploadFile);
     const reader = new FileReader();
     reader.onload = () => setImagePreview(reader.result as string);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(uploadFile);
   };
 
   const detectDisease = async () => {
@@ -257,8 +346,12 @@ const FarmerDashboard: React.FC = () => {
     setDiseaseLoading(true);
     setDiseaseError(null);
     try {
+      const fileToSend =
+        selectedImage.size > SERVERLESS_TARGET_IMAGE_BYTES
+          ? await compressImageForUpload(selectedImage)
+          : selectedImage;
       const formData = new FormData();
-      formData.append('image', selectedImage);
+      formData.append('image', fileToSend);
       const res = await axios.post(`${API_URL}/ai/disease-detection`, formData);
       setDiseaseResult(res.data);
       if (res.data?.unclear) {
@@ -267,7 +360,10 @@ const FarmerDashboard: React.FC = () => {
         toast.success('AI analysis complete');
       }
     } catch (err: any) {
-      const msg = err?.response?.data?.error || 'Failed to analyze crop image. Please check your connection and try again.';
+      const msg =
+        err?.response?.status === 413
+          ? 'Image file is too large for the server upload limit. Please use a smaller image (under 4 MB).'
+          : err?.response?.data?.error || err?.message || 'Failed to analyze crop image. Please check your connection and try again.';
       setDiseaseResult(null);
       setDiseaseError(msg);
       toast.error(msg);
@@ -399,28 +495,42 @@ const FarmerDashboard: React.FC = () => {
 
           {/* 5-Day Forecast */}
           <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
-              <Sun size={17} className="text-amber-600" /> {t('forecast')}
-            </h3>
-            <div className="space-y-2.5">
-              {weather?.forecast.map((day, i) => (
-                <div key={i} className="flex items-center justify-between bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3 hover:bg-[#EDF3F0]/50 transition-colors">
-                  <div className="flex items-center gap-3">
-                    <div className="text-xl">
-                      {day.description.includes('rain') ? '🌧️' : day.description.includes('cloud') ? '⛅' : '☀️'}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-[#252B27]">{new Date(day.date).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</p>
-                      <p className="text-xs text-[#788078] capitalize">{day.description}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-semibold text-[#252B27]">{day.temp_max.toFixed(0)}° / {day.temp_min.toFixed(0)}°</p>
-                    <p className="text-xs text-[#245C45] font-medium">Rain {day.rain_chance}%</p>
-                  </div>
-                </div>
-              )) || <p className="text-[#788078] text-sm">Loading forecast...</p>}
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+                <Sun size={17} className="text-amber-600" /> {t('forecast')}
+              </h3>
+              {(weather?.isDemo || weather?.source === 'demo') && (
+                <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                  DEMO DATA
+                </span>
+              )}
             </div>
+            {weatherError ? (
+              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-700">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                <span>{weatherError}</span>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {weather?.forecast.map((day, i) => (
+                  <div key={i} className="flex items-center justify-between bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3 hover:bg-[#EDF3F0]/50 transition-colors">
+                    <div className="flex items-center gap-3">
+                      <div className="text-xl">
+                        {day.description.includes('rain') ? '🌧️' : day.description.includes('cloud') ? '⛅' : '☀️'}
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-[#252B27]">{formatForecastDate(day.date)}</p>
+                        <p className="text-xs text-[#788078] capitalize">{day.description}</p>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-semibold text-[#252B27]">{day.temp_max.toFixed(0)}° / {day.temp_min.toFixed(0)}°</p>
+                      <p className="text-xs text-[#245C45] font-medium">Rain {day.rain_chance}%</p>
+                    </div>
+                  </div>
+                )) || <p className="text-[#788078] text-sm">Loading forecast...</p>}
+              </div>
+            )}
           </div>
         </div>
       )}
