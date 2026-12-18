@@ -11,74 +11,52 @@ interface StatsCardProps {
   color?: 'emerald' | 'blue' | 'amber' | 'red' | 'purple';
 }
 
-const colorMap = {
-  emerald: {
-    bg: 'from-emerald-500/15 to-emerald-600/5',
-    border: 'border-emerald-500/15',
-    icon: 'bg-emerald-500/15 text-emerald-400',
-    text: 'text-emerald-300',
-    shadow: 'shadow-emerald-500/5',
-  },
-  blue: {
-    bg: 'from-blue-500/15 to-blue-600/5',
-    border: 'border-blue-500/15',
-    icon: 'bg-blue-500/15 text-blue-400',
-    text: 'text-blue-300',
-    shadow: 'shadow-blue-500/5',
-  },
-  amber: {
-    bg: 'from-amber-500/15 to-amber-600/5',
-    border: 'border-amber-500/15',
-    icon: 'bg-amber-500/15 text-amber-400',
-    text: 'text-amber-300',
-    shadow: 'shadow-amber-500/5',
-  },
-  red: {
-    bg: 'from-red-500/15 to-red-600/5',
-    border: 'border-red-500/15',
-    icon: 'bg-red-500/15 text-red-400',
-    text: 'text-red-300',
-    shadow: 'shadow-red-500/5',
-  },
-  purple: {
-    bg: 'from-purple-500/15 to-purple-600/5',
-    border: 'border-purple-500/15',
-    icon: 'bg-purple-500/15 text-purple-400',
-    text: 'text-purple-300',
-    shadow: 'shadow-purple-500/5',
-  },
+const iconToneMap = {
+  emerald: 'bg-[#245C45]/10 text-[#245C45]',
+  blue: 'bg-[#F7F8F6] text-[#245C45]',
+  amber: 'bg-amber-50 text-amber-700',
+  red: 'bg-red-50 text-red-700',
+  purple: 'bg-[#F7F8F6] text-[#252B27]',
 };
 
-const StatsCard: React.FC<StatsCardProps> = ({ title, value, icon, trend, trendValue, color = 'emerald' }) => {
-  const c = colorMap[color];
+const StatsCard: React.FC<StatsCardProps> = ({
+  title,
+  value,
+  icon,
+  trend,
+  trendValue,
+  color = 'emerald',
+}) => {
+  const iconTone = iconToneMap[color] || iconToneMap.emerald;
 
   return (
-    <div
-      className={`relative bg-gradient-to-br ${c.bg} rounded-2xl border ${c.border} p-5 shadow-xl ${c.shadow} hover:scale-[1.02] transition-transform duration-300 overflow-hidden`}
-    >
-      {/* Decorative circle */}
-      <div className="absolute -top-6 -right-6 w-24 h-24 bg-white/[0.02] rounded-full" />
-
-      <div className="flex items-start justify-between mb-4">
-        <div className={`p-2.5 rounded-xl ${c.icon}`}>{icon}</div>
+    <div className="bg-white rounded-xl border border-[#E5E9E5] p-5 shadow-xs">
+      <div className="flex items-start justify-between mb-3">
+        <div className={`p-2.5 rounded-lg ${iconTone}`}>{icon}</div>
         {trend && (
           <div
-            className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg ${
+            className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md ${
               trend === 'up'
-                ? 'bg-emerald-500/10 text-emerald-400'
+                ? 'bg-[#245C45]/10 text-[#245C45]'
                 : trend === 'down'
-                ? 'bg-red-500/10 text-red-400'
-                : 'bg-gray-500/10 text-gray-400'
+                ? 'bg-red-50 text-red-700'
+                : 'bg-[#F7F8F6] text-[#788078]'
             }`}
           >
-            {trend === 'up' ? <TrendingUp size={12} /> : trend === 'down' ? <TrendingDown size={12} /> : <Minus size={12} />}
+            {trend === 'up' ? (
+              <TrendingUp size={12} />
+            ) : trend === 'down' ? (
+              <TrendingDown size={12} />
+            ) : (
+              <Minus size={12} />
+            )}
             {trendValue}
           </div>
         )}
       </div>
 
-      <p className="text-2xl font-bold text-white mb-1">{value}</p>
-      <p className="text-xs text-gray-500 font-medium">{title}</p>
+      <p className="text-2xl font-semibold text-[#252B27] tracking-tight mb-0.5">{value}</p>
+      <p className="text-xs text-[#788078] font-medium">{title}</p>
     </div>
   );
 };

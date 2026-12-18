@@ -1,0 +1,504 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bell, Check, CheckCheck, Clock, Filter, Info, MapPin, RefreshCw, Sprout, AlertTriangle, Archive,
+} from 'lucide-react';
+import axios from 'axios';
+import {
+  collection, doc, getDocs, setDoc, updateDoc, writeBatch,
+} from 'firebase/firestore';
+import toast from 'react-hot-toast';
+import { db } from '../../firebase/config';
+import { useAuth } from '../../context/AuthContext';
+
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+
+export type AlertSeverity = 'critical' | 'warning' | 'info';
+export type AlertCategory =
+  | 'weather'
+  | 'disease_pest'
+  | 'irrigation'
+  | 'soil_water'
+  | 'market'
+  | 'crop_activity';
+
+export interface AlertItem {
+  id: string;
+  userId?: string;
+  title: string;
+  description: string;
+  severity: AlertSeverity;
+  category: AlertCategory;
+  affectedCrop: string;
+  affectedLocation: string;
+  source: string;
+  sourceType: 'verified_external' | 'rule_based' | 'demo';
+  isDemo: boolean;
+  createdAt: string;
+  expiresAt: string;
+  read: boolean;
+  archived: boolean;
+}
+
+interface AlertsPanelProps {
+  lat: number | null;
+  lon: number | null;
+  locationName?: string;
+  crop: string;
+  growthStage: string;
+  acreage: number;
+  soil: {
+    nitrogen: number;
+    phosphorus: number;
+    potassium: number;
+    pH: number;
+    moisture: number;
+  };
+  weather?: unknown;
+}
+
+const CATEGORY_LABELS: Record<AlertCategory, string> = {
+  weather: 'Weather & Rainfall',
+  disease_pest: 'Disease & Pest Risk',
+  irrigation: 'Irrigation Reminders',
+  soil_water: 'Soil & Water',
+  market: 'Market Updates',
+  crop_activity: 'Crop Activity',
+};
+
+const SEVERITY_STYLES: Record<AlertSeverity, string> = {
+  critical: 'bg-red-50 text-red-800 border-red-200',
+  warning: 'bg-amber-50 text-amber-800 border-amber-200',
+  info: 'bg-[#F7F8F6] text-[#252B27] border-[#E5E9E5]',
+};
+
+const SEVERITY_BADGES: Record<AlertSeverity, string> = {
+  critical: 'bg-red-100 text-red-800 border-red-200',
+  warning: 'bg-amber-100 text-amber-800 border-amber-200',
+  info: 'bg-white text-[#245C45] border-[#245C45]/20',
+};
+
+const isExpired = (expiresAt: string, nowMs: number): boolean => {
+  const ts = Date.parse(expiresAt);
+  return Number.isFinite(ts) && ts <= nowMs;
+};
+
+const AlertsPanel: React.FC<AlertsPanelProps> = ({
+  lat,
+  lon,
+  locationName,
+  crop,
+  growthStage,
+  acreage,
+  soil,
+  weather,
+}) => {
+  const { user } = useAuth();
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+
+  const [viewTab, setViewTab] = useState<'active' | 'history'>('active');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [severityFilter, setSeverityFilter] = useState<string>('all');
+
+  const syncAlerts = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setStorageNotice(null);
+
+    try {
+      const res = await axios.post(`${API_URL}/alerts/evaluate`, {
+        lat,
+        lon,
+        locationName,
+        crop,
+        growthStage,
+        acreage,
+        soil,
+        weather,
+      });
+
+      const evaluated: AlertItem[] = res.data?.alerts || [];
+      const nowMs = Date.now();
+
+      if (user) {
+        try {
+          const alertsCol = collection(db, 'users', user.uid, 'alerts');
+          const snap = await getDocs(alertsCol);
+          const existingMap = new Map<string, AlertItem>();
+          snap.forEach((d) => {
+            existingMap.set(d.id, { ...(d.data() as AlertItem), id: d.id });
+          });
+
+          const batch = writeBatch(db);
+          let hasBatchWrites = false;
+
+          // Archive any expired alerts in Firestore
+          existingMap.forEach((existing, id) => {
+            if (!existing.archived && isExpired(existing.expiresAt, nowMs)) {
+              const updated = { ...existing, archived: true };
+              existingMap.set(id, updated);
+              batch.update(doc(db, 'users', user.uid, 'alerts', id), { archived: true });
+              hasBatchWrites = true;
+            }
+          });
+
+          // Upsert newly evaluated alerts without duplicating or resetting read state
+          for (const item of evaluated) {
+            const existing = existingMap.get(item.id);
+            if (!existing) {
+              const newDoc: AlertItem = { ...item, userId: user.uid };
+              existingMap.set(item.id, newDoc);
+              batch.set(doc(db, 'users', user.uid, 'alerts', item.id), newDoc);
+              hasBatchWrites = true;
+            }
+          }
+
+          if (hasBatchWrites) {
+            await batch.commit();
+          }
+
+          const merged = Array.from(existingMap.values()).sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+          setAlerts(merged);
+        } catch (fsErr: any) {
+          console.warn('Firestore alert sync failed:', fsErr?.message);
+          setStorageNotice('Firestore sync unavailable; showing evaluated in-memory alerts for this session.');
+          setAlerts(evaluated);
+        }
+      } else {
+        // Demo session: persist in sessionStorage only
+        setStorageNotice('Demo session: sign in with a registered account to persist alerts in Firestore.');
+        let existingMap = new Map<string, AlertItem>();
+        try {
+          const raw = sessionStorage.getItem('kisan_demo_alerts');
+          if (raw) {
+            const parsed: AlertItem[] = JSON.parse(raw);
+            for (const p of parsed) {
+              existingMap.set(p.id, {
+                ...p,
+                archived: p.archived || isExpired(p.expiresAt, nowMs),
+              });
+            }
+          }
+        } catch {
+          existingMap = new Map();
+        }
+
+        for (const item of evaluated) {
+          if (!existingMap.has(item.id)) {
+            existingMap.set(item.id, item);
+          }
+        }
+
+        const merged = Array.from(existingMap.values()).sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+        );
+        try {
+          sessionStorage.setItem('kisan_demo_alerts', JSON.stringify(merged));
+        } catch {
+          // ignore storage quota
+        }
+        setAlerts(merged);
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Unable to evaluate personalized alerts.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user, lat, lon, locationName, crop, growthStage, acreage, soil, weather]);
+
+  useEffect(() => {
+    void syncAlerts();
+  }, [syncAlerts]);
+
+  const markAsRead = async (alertId: string) => {
+    setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, read: true } : a)));
+
+    if (user) {
+      try {
+        await updateDoc(doc(db, 'users', user.uid, 'alerts', alertId), { read: true });
+      } catch {
+        try {
+          const target = alerts.find((a) => a.id === alertId);
+          if (target) {
+            await setDoc(doc(db, 'users', user.uid, 'alerts', alertId), { ...target, read: true }, { merge: true });
+          }
+        } catch (err: any) {
+          toast.error('Could not save read status to Firestore.');
+          console.warn('Firestore markAsRead error:', err?.message);
+        }
+      }
+    } else {
+      try {
+        const updated = alerts.map((a) => (a.id === alertId ? { ...a, read: true } : a));
+        sessionStorage.setItem('kisan_demo_alerts', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const markAllAsRead = async () => {
+    const unreadActive = activeAlerts.filter((a) => !a.read);
+    if (unreadActive.length === 0) return;
+
+    const unreadIds = new Set(unreadActive.map((a) => a.id));
+    const nextAlerts = alerts.map((a) => (unreadIds.has(a.id) ? { ...a, read: true } : a));
+    setAlerts(nextAlerts);
+
+    if (user) {
+      try {
+        const batch = writeBatch(db);
+        for (const item of unreadActive) {
+          batch.update(doc(db, 'users', user.uid, 'alerts', item.id), { read: true });
+        }
+        await batch.commit();
+        toast.success('All active alerts marked as read');
+      } catch (err: any) {
+        toast.error('Could not update all alerts in Firestore.');
+        console.warn('Firestore markAllAsRead error:', err?.message);
+      }
+    } else {
+      try {
+        sessionStorage.setItem('kisan_demo_alerts', JSON.stringify(nextAlerts));
+      } catch {
+        // ignore
+      }
+      toast.success('All active alerts marked as read');
+    }
+  };
+
+  const nowMs = Date.now();
+  const activeAlerts = useMemo(
+    () => alerts.filter((a) => !a.archived && !isExpired(a.expiresAt, nowMs)),
+    [alerts, nowMs]
+  );
+  const historyAlerts = useMemo(
+    () => alerts.filter((a) => a.archived || isExpired(a.expiresAt, nowMs)),
+    [alerts, nowMs]
+  );
+
+  const unreadCount = useMemo(
+    () => activeAlerts.filter((a) => !a.read).length,
+    [activeAlerts]
+  );
+
+  const displayedAlerts = useMemo(() => {
+    const base = viewTab === 'active' ? activeAlerts : historyAlerts;
+    return base.filter((a) => {
+      if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
+      if (severityFilter !== 'all' && a.severity !== severityFilter) return false;
+      return true;
+    });
+  }, [viewTab, activeAlerts, historyAlerts, categoryFilter, severityFilter]);
+
+  return (
+    <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E5E9E5]">
+        <div>
+          <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+            <Bell size={17} className="text-[#245C45]" />
+            Alerts &amp; Notifications
+            {unreadCount > 0 && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#245C45] text-white">
+                {unreadCount} Unread
+              </span>
+            )}
+          </h3>
+          <p className="text-xs text-[#788078] mt-0.5">
+            Personalized for <strong>{crop}</strong> ({growthStage})
+            {lat !== null && lon !== null ? ` • Location: ${locationName || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}` : ' • Location not set'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void syncAlerts()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#252B27] transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+          {unreadCount > 0 && viewTab === 'active' && (
+            <button
+              type="button"
+              onClick={() => void markAllAsRead()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors"
+            >
+              <CheckCheck size={13} />
+              Mark All as Read
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Storage / Session Notice */}
+      {storageNotice && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex items-center gap-2">
+          <Info size={14} className="shrink-0" />
+          <span>{storageNotice}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Tabs + Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1 bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-1">
+          <button
+            type="button"
+            onClick={() => setViewTab('active')}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              viewTab === 'active'
+                ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]'
+                : 'text-[#788078] hover:text-[#252B27]'
+            }`}
+          >
+            Active Alerts ({activeAlerts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('history')}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1 ${
+              viewTab === 'history'
+                ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]'
+                : 'text-[#788078] hover:text-[#252B27]'
+            }`}
+          >
+            <Archive size={12} />
+            Alert History ({historyAlerts.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Filter size={13} className="text-[#788078]" />
+          <select
+            aria-label="Category filter"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+          >
+            <option value="all">All Categories</option>
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Severity filter"
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+          >
+            <option value="all">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="warning">Warning</option>
+            <option value="info">Info</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Alert List */}
+      {loading && alerts.length === 0 ? (
+        <div className="py-12 flex flex-col items-center justify-center text-[#788078] text-xs">
+          <div className="animate-spin h-7 w-7 border-3 border-[#E5E9E5] border-t-[#245C45] rounded-full mb-2" />
+          Evaluating personalized alerts…
+        </div>
+      ) : displayedAlerts.length === 0 ? (
+        <div className="rounded-xl border border-[#E5E9E5] bg-[#F7F8F6] p-8 text-center space-y-1.5">
+          <Bell className="w-8 h-8 text-[#788078] mx-auto opacity-50" />
+          <p className="text-sm font-medium text-[#252B27]">
+            {viewTab === 'active' ? 'No Active Alerts' : 'No Archived Alerts'}
+          </p>
+          <p className="text-xs text-[#788078]">
+            {viewTab === 'active'
+              ? 'No verified weather warnings or rule-based alerts match your current filters.'
+              : 'Expired or archived alerts will appear here.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {displayedAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              className={`p-4 rounded-xl border transition-colors ${SEVERITY_STYLES[alert.severity]} ${
+                !alert.read && viewTab === 'active' ? 'ring-1 ring-[#245C45]/30' : 'opacity-90'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {!alert.read && viewTab === 'active' && (
+                    <span className="w-2 h-2 rounded-full bg-[#245C45]" title="Unread" />
+                  )}
+                  <h4 className="font-semibold text-sm text-[#252B27]">{alert.title}</h4>
+                  <span className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${SEVERITY_BADGES[alert.severity]}`}>
+                    {alert.severity}
+                  </span>
+                  <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-white border border-[#E5E9E5] text-[#788078]">
+                    {CATEGORY_LABELS[alert.category] || alert.category}
+                  </span>
+                  {alert.isDemo && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 border border-amber-200 text-amber-800">
+                      DEMO
+                    </span>
+                  )}
+                </div>
+
+                {!alert.read && viewTab === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => void markAsRead(alert.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[11px] font-medium text-[#245C45] transition-colors"
+                  >
+                    <Check size={12} />
+                    Mark as Read
+                  </button>
+                )}
+              </div>
+
+              <p className="text-xs text-[#252B27]/90 leading-relaxed">{alert.description}</p>
+
+              <div className="mt-2.5 pt-2 border-t border-black/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#788078]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1">
+                    <Sprout size={11} className="text-[#245C45]" /> {alert.affectedCrop}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin size={11} className="text-[#245C45]" /> {alert.affectedLocation}
+                  </span>
+                  <span>Source: <strong className="text-[#252B27]">{alert.source}</strong></span>
+                </div>
+                <div className="flex items-center gap-2 text-[10px]">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock size={10} /> Created: {new Date(alert.createdAt).toLocaleString()}
+                  </span>
+                  <span>•</span>
+                  <span>Expires: {new Date(alert.expiresAt).toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Notification Delivery Status */}
+      <div className="pt-2 border-t border-[#E5E9E5] text-[11px] text-[#788078] flex flex-wrap items-center justify-between gap-2">
+        <span>Delivery Mode: In-app notifications active.</span>
+        <span>Browser Push (FCM): Not configured (requires Service Worker + VAPID key + Notification permission).</span>
+      </div>
+    </div>
+  );
+};
+
+export default AlertsPanel;

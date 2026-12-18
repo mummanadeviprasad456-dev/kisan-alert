@@ -102,6 +102,7 @@ export interface HarvestTimingInput {
 export interface HarvestTimingResult {
   crop: string;
   growthStage: string;
+  isReadyForHarvest: boolean;
   maturityStatus: 'Early Stage' | 'Approaching Maturity' | 'Optimal Harvest Window' | 'Overripe Risk';
   recommendedHarvestWindow: string; // e.g. "Next 48 to 72 hours"
   harvestUrgency: 'low' | 'medium' | 'high' | 'immediate';
@@ -112,6 +113,7 @@ export interface HarvestTimingResult {
   };
   marketOpportunity: {
     status: 'Favorable' | 'Neutral' | 'Declining';
+    readinessNote: string;
     priceWindowAdvice: string;
     currentPriceEstimate: string;
   };
@@ -430,27 +432,62 @@ export const calculateHarvestTiming = (input: HarvestTimingInput): HarvestTiming
   const safeDates = forecast.filter((d) => d.rain_chance <= 30).map((d) => d.date);
 
   const stageId = stageInfo.stageId;
+  const cropId = cropConfig.cropId;
+  const isReadyForHarvest = stageId === 'maturity';
+
+  const getFloweringTerm = (id: string): string => {
+    switch (id) {
+      case 'rice':
+      case 'wheat':
+        return 'panicle initiation, pollination, and grain set';
+      case 'maize':
+        return 'tasseling, silking, and kernel set';
+      case 'cotton':
+        return 'flowering and boll set';
+      case 'groundnut':
+      case 'soybean':
+        return 'flowering, pegging, and pod set';
+      case 'tomato':
+        return 'flowering and fruit set';
+      default:
+        return 'flowering and grain/fruit set';
+    }
+  };
+
   let maturityStatus: HarvestTimingResult['maturityStatus'] = 'Early Stage';
-  let recommendedHarvestWindow = 'Not ready for harvest. Focus on vegetative & grain filling management.';
+  let recommendedHarvestWindow = 'Not ready for harvest. Focus on crop management until maturity.';
   let urgency: HarvestTimingResult['harvestUrgency'] = 'low';
   let reason = '';
   const warnings: string[] = [];
 
   if (stageId === 'sowing' || stageId === 'vegetative') {
+    const daysToHarvest =
+      cropConfig.stages.flowering.typicalDurationDays +
+      cropConfig.stages.grain_filling.typicalDurationDays +
+      cropConfig.stages.maturity.typicalDurationDays;
     maturityStatus = 'Early Stage';
     urgency = 'low';
-    reason = `Crop is currently in ${stageInfo.stageName}. Typical time to harvest is ${cropConfig.stages.flowering.typicalDurationDays + cropConfig.stages.grain_filling.typicalDurationDays + cropConfig.stages.maturity.typicalDurationDays} days.`;
+    recommendedHarvestWindow = `Not ready for harvest (~${daysToHarvest} days remaining).`;
+    reason = `Crop is currently in ${stageInfo.stageName}. Focus on vegetative growth and irrigation rather than harvest or selling.`;
   } else if (stageId === 'flowering') {
+    const daysToHarvest =
+      stageInfo.typicalDurationDays +
+      cropConfig.stages.grain_filling.typicalDurationDays +
+      cropConfig.stages.maturity.typicalDurationDays;
     maturityStatus = 'Early Stage';
     urgency = 'low';
-    reason = `Flowering phase active. Flowering typically requires ${stageInfo.typicalDurationDays} days followed by grain filling. Avoid water deficit to safeguard pod set.`;
+    recommendedHarvestWindow = `Not ready for harvest (~${daysToHarvest} days remaining).`;
+    reason = `${stageInfo.stageName} is active. This stage requires ~${stageInfo.typicalDurationDays} days followed by grain filling and ripening. Avoid water stress to safeguard ${getFloweringTerm(cropId)}.`;
   } else if (stageId === 'grain_filling') {
     maturityStatus = 'Approaching Maturity';
     urgency = 'medium';
-    recommendedHarvestWindow = 'Harvest window expected in 10 to 14 days.';
-    reason = 'Grains/bolls are firming up. Monitor moisture drop and schedule harvester availability in advance.';
+    recommendedHarvestWindow = 'Not yet ready — harvest window expected in 10 to 14 days.';
+    reason =
+      cropId === 'cotton'
+        ? 'Bolls are developing and maturing. Maintain consistent moisture and monitor boll opening.'
+        : 'Grains are filling and firming up. Monitor grain moisture drop and prepare harvest logistics in advance.';
     if (hasHighRainRisk) {
-      warnings.push(`Heavy rain forecast (${rainDates.join(', ')}) during grain filling. Ensure perimeter field drains are clear.`);
+      warnings.push(`Rain forecast (${rainDates.join(', ')}) during ${stageInfo.stageName}. Ensure perimeter field drains are clear.`);
     }
   } else {
     // Maturity stage!
@@ -458,28 +495,45 @@ export const calculateHarvestTiming = (input: HarvestTimingInput): HarvestTiming
     if (hasHighRainRisk) {
       urgency = 'immediate';
       recommendedHarvestWindow = `CRITICAL: Harvest within the next 24 to 48 hours before rainfall on ${rainDates[0] || 'Day 3'}.`;
-      reason = `Imminent rainfall risk will cause grain shattering, lodging, and discoloration. Harvesting immediately preserves Grade-A quality.`;
-      warnings.push('Rainfall during harvesting will reduce mandi price by up to 20% due to high moisture dockage.');
-      warnings.push('Arrange immediate tarpaulin sheets and covered threshing floor.');
+      reason = `Imminent rainfall risk can cause grain shattering, lodging, and quality loss. Harvesting immediately preserves Grade-A quality.`;
+      warnings.push('Rainfall during harvesting can reduce mandi price due to high moisture dockage.');
+      warnings.push('Arrange tarpaulin sheets and covered threshing/drying space.');
     } else {
       urgency = 'high';
       recommendedHarvestWindow = 'Optimal 72-hour window: Clear sunny weather forecasted.';
-      reason = 'Crop has achieved physiological maturity. Current dry weather ensures moisture content below 14%, ideal for direct Mandi sale without price cuts.';
+      reason = 'Crop has reached physiological maturity. Dry weather supports clean harvesting and lower moisture dockage at the market.';
     }
   }
 
-  // Market opportunity evaluation
+  // Market opportunity evaluation — strictly separated from harvest readiness
   const trend = input.priceTrend || 'up';
-  let marketAdvice = 'Market prices are stable. Proceed with regular harvest planning.';
-  if (trend === 'up') {
-    marketAdvice = 'Mandi wholesale prices have risen over the past 7 days. Excellent timing to capture peak sale value.';
-  } else if (trend === 'down') {
-    marketAdvice = 'Prices are softening due to incoming market volume. Prioritize immediate sale or consider dry storage.';
+  const readinessNote = isReadyForHarvest
+    ? 'Crop is at maturity and ready for harvest & sale.'
+    : `Crop is in ${stageInfo.stageName} and NOT ready for immediate sale.`;
+
+  let marketAdvice = '';
+  if (!isReadyForHarvest) {
+    if (trend === 'up') {
+      marketAdvice = `Pre-harvest watchlist: Benchmark prices are trending upward, but your crop is not ready to harvest yet. Monitor nearby APMC rates for future harvest planning.`;
+    } else if (trend === 'down') {
+      marketAdvice = `Pre-harvest watchlist: Benchmark prices are softening. Since your crop is still in ${stageInfo.stageName}, plan post-harvest storage options ahead of maturity.`;
+    } else {
+      marketAdvice = `Pre-harvest watchlist: Prices are stable. Focus on crop health now and revisit mandi rates closer to maturity.`;
+    }
+  } else {
+    if (trend === 'up') {
+      marketAdvice = 'Benchmark mandi prices have risen over the past 7 days. Favorable window to harvest and sell.';
+    } else if (trend === 'down') {
+      marketAdvice = 'Prices are softening due to incoming arrivals. Prioritize timely sale or dry storage after harvest.';
+    } else {
+      marketAdvice = 'Market prices are stable. Proceed with planned harvest and transport to your preferred nearby mandi.';
+    }
   }
 
   return {
     crop: cropConfig.cropName,
     growthStage: stageInfo.stageName,
+    isReadyForHarvest,
     maturityStatus,
     recommendedHarvestWindow,
     harvestUrgency: urgency,
@@ -492,8 +546,9 @@ export const calculateHarvestTiming = (input: HarvestTimingInput): HarvestTiming
     },
     marketOpportunity: {
       status: trend === 'up' ? 'Favorable' : trend === 'down' ? 'Declining' : 'Neutral',
+      readinessNote,
       priceWindowAdvice: marketAdvice,
-      currentPriceEstimate: `₹${(input.currentMandiPrice || 2350).toLocaleString()} / quintal`,
+      currentPriceEstimate: `₹${(input.currentMandiPrice || 2350).toLocaleString()} / quintal (DEMO)`,
     },
     reason,
     importantWarnings: warnings,

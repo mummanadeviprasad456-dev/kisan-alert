@@ -12,8 +12,17 @@ import { marketService } from '../services/marketService';
  */
 export const getMarketPrices = async (req: Request, res: Response) => {
   try {
-    const lat = parseFloat((req.query.lat as string) || '17.385');
-    const lon = parseFloat((req.query.lon as string) || '78.4867');
+    const rawLat = req.query.lat as string | undefined;
+    const rawLon = req.query.lon as string | undefined;
+    const lat = rawLat !== undefined ? parseFloat(rawLat) : NaN;
+    const lon = rawLon !== undefined ? parseFloat(rawLon) : NaN;
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return res.status(400).json({
+        error: 'Valid lat and lon coordinates are required to discover nearby markets.',
+      });
+    }
+
     const cropName = (req.query.crop as string) || 'Rice';
     const acreage = req.query.acreage ? parseFloat(req.query.acreage as string) : 2.0;
 

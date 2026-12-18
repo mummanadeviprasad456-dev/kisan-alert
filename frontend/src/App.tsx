@@ -21,10 +21,10 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin h-10 w-10 border-4 border-emerald-400/30 border-t-emerald-400 rounded-full" />
-          <p className="text-gray-500 text-sm">Loading...</p>
+      <div className="min-h-screen bg-[#F7F8F6] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="animate-spin h-9 w-9 border-4 border-[#E5E9E5] border-t-[#245C45] rounded-full" />
+          <p className="text-[#788078] text-sm">Loading...</p>
         </div>
       </div>
     );
@@ -39,12 +39,12 @@ const DashboardRouter: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-gray-950">
+    <div className="min-h-screen bg-[#F7F8F6] text-[#252B27]">
       <Navbar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
       />
-      <main className="pt-20 lg:pl-64 px-4 pb-6 lg:px-6 min-h-screen">
+      <main className="pt-20 lg:pl-64 px-4 pb-8 lg:px-8 min-h-screen max-w-[1600px]">
         <Outlet />
       </main>
     </div>
@@ -83,17 +83,18 @@ const App: React.FC = () => {
             position="top-right"
             toastOptions={{
               style: {
-                background: 'rgba(17, 24, 39, 0.9)',
-                color: '#d1d5db',
-                border: '1px solid rgba(255,255,255,0.05)',
-                backdropFilter: 'blur(12px)',
-                borderRadius: '12px',
+                background: '#FFFFFF',
+                color: '#252B27',
+                border: '1px solid #E5E9E5',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
+                borderRadius: '10px',
+                fontSize: '13px',
               },
               success: {
-                iconTheme: { primary: '#10b981', secondary: '#fff' },
+                iconTheme: { primary: '#245C45', secondary: '#FFFFFF' },
               },
               error: {
-                iconTheme: { primary: '#ef4444', secondary: '#fff' },
+                iconTheme: { primary: '#B91C1C', secondary: '#FFFFFF' },
               },
             }}
           />

@@ -1,10 +1,8 @@
+import './config/env';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import path from 'path';
 import routes from './routes';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -13,8 +11,14 @@ const PORT = process.env.PORT || 5000;
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 
 // ─── Middleware ───────────────────────────────────────────────────
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+].filter(Boolean) as string[];
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || true,
+  origin: allowedOrigins.length > 0 ? allowedOrigins : true,
   credentials: true,
 }));
 app.use(express.json({ limit: '10mb' }));
@@ -42,7 +46,11 @@ app.get('/', (_req, res) => {
 // ─── Error Handler ───────────────────────────────────────────────
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled error:', err.message);
-  res.status(err.status || 500).json({
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ error: 'File size exceeds the 10MB limit.' });
+  }
+  const status = typeof err?.status === 'number' ? err.status : 500;
+  res.status(status).json({
     error: err.message || 'Internal Server Error',
   });
 });

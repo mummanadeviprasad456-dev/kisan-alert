@@ -172,55 +172,55 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
   };
 
   const riskColors: Record<string, string> = {
-    Low: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-    Moderate: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
-    High: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-    Severe: 'text-red-400 bg-red-500/10 border-red-500/20',
+    Low: 'text-[#245C45] bg-[#EDF3F0] border-[#245C45]/20',
+    Moderate: 'text-[#252B27] bg-[#F7F8F6] border-[#E5E9E5]',
+    High: 'text-amber-800 bg-amber-50 border-amber-200',
+    Severe: 'text-red-800 bg-red-50 border-red-200',
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* SECTION 1 — INTERACTIVE WHAT-IF SLIDERS */}
-      <div className="bg-gray-900/50 backdrop-blur-xl border border-white/5 rounded-3xl p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-white/5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
-              <Sliders size={20} />
+      <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#E5E9E5]">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[#EDF3F0] text-[#245C45] flex items-center justify-center">
+              <Sliders size={18} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-white">{t('what_if_simulator')}</h3>
-                {simLoading && <RefreshCw size={14} className="text-purple-400 animate-spin" />}
+                <h3 className="text-base font-semibold text-[#252B27]">{t('what_if_simulator')}</h3>
+                {simLoading && <RefreshCw size={14} className="text-[#245C45] animate-spin" />}
               </div>
-              <p className="text-xs text-gray-400">
-                Stress-test climate & financial shocks on your {crop} field ({acreage} acres)
+              <p className="text-xs text-[#788078]">
+                Stress-test climate &amp; financial shocks on your {crop} field ({acreage} acres)
               </p>
             </div>
           </div>
           <button
             onClick={handleReset}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-gray-300 transition-all border border-white/5"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F7F8F6] hover:bg-[#EDF3F0] text-[#252B27] transition-colors border border-[#E5E9E5]"
           >
-            <RotateCcw size={14} /> Reset Scenario
+            <RotateCcw size={13} /> Reset Scenario
           </button>
         </div>
 
         {error && (
-          <div className="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs flex items-center justify-between">
+          <div className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
             <span>{error}</span>
-            <button onClick={runSimulation} className="underline text-white font-semibold">Retry</button>
+            <button onClick={runSimulation} className="underline font-semibold">Retry</button>
           </div>
         )}
 
         {/* Quick Demo Preset Scenarios */}
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-gray-400 font-medium mr-1">Quick Demo Scenarios:</span>
+          <span className="text-xs text-[#788078] font-medium mr-1">Quick Demo Scenarios:</span>
           {[
             { label: 'Normal Season', rain: 0, cost: 0, price: 0 },
-            { label: '⚠️ Drought (-25% Rain)', rain: -25, cost: 0, price: 0 },
-            { label: '📈 Price Boom (+20% Price)', rain: 0, cost: 0, price: 20 },
-            { label: '⛽ Input Surge (+25% Cost)', rain: 0, cost: 25, price: 0 },
-            { label: '⚡ Compound Stress (-25% Rain, +15% Cost, -10% Price)', rain: -25, cost: 15, price: -10 },
+            { label: 'Drought (-25% Rain)', rain: -25, cost: 0, price: 0 },
+            { label: 'Price Boom (+20% Price)', rain: 0, cost: 0, price: 20 },
+            { label: 'Input Surge (+25% Cost)', rain: 0, cost: 25, price: 0 },
+            { label: 'Compound Stress (-25% Rain, +15% Cost, -10% Price)', rain: -25, cost: 15, price: -10 },
           ].map((preset, idx) => (
             <button
               key={idx}
@@ -229,10 +229,10 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
                 setCostChange(preset.cost);
                 setPriceChange(preset.price);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
                 rainfallDeficit === preset.rain && costChange === preset.cost && priceChange === preset.price
-                  ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-                  : 'bg-white/5 text-gray-400 border-white/5 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#245C45] text-white border-[#245C45]'
+                  : 'bg-[#F7F8F6] text-[#788078] border-[#E5E9E5] hover:text-[#252B27]'
               }`}
             >
               {preset.label}
@@ -241,15 +241,15 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
         </div>
 
         {/* 3 Interactive Sliders */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Slider 1: Rainfall Deficit */}
-          <div className="bg-white/5 rounded-2xl p-4 border border-white/5 space-y-2">
+          <div className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5] space-y-2.5">
             <div className="flex justify-between items-center text-xs">
-              <span className="text-gray-300 font-medium flex items-center gap-1.5">
-                <Droplets size={14} className="text-blue-400" /> Rainfall Variance
+              <span className="text-[#252B27] font-medium flex items-center gap-1.5">
+                <Droplets size={14} className="text-[#245C45]" /> Rainfall Variance
               </span>
-              <span className={`font-bold px-2 py-0.5 rounded text-xs ${
-                rainfallDeficit < 0 ? 'bg-amber-500/20 text-amber-300' : rainfallDeficit > 0 ? 'bg-blue-500/20 text-blue-300' : 'bg-white/10 text-gray-300'
+              <span className={`font-semibold px-2 py-0.5 rounded text-xs ${
+                rainfallDeficit < 0 ? 'bg-amber-50 text-amber-700 border border-amber-200' : rainfallDeficit > 0 ? 'bg-[#EDF3F0] text-[#245C45]' : 'bg-white text-[#788078] border border-[#E5E9E5]'
               }`}>
                 {rainfallDeficit > 0 ? `+${rainfallDeficit}%` : `${rainfallDeficit}%`}
               </span>
@@ -261,9 +261,9 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
               step="5"
               value={rainfallDeficit}
               onChange={(e) => setRainfallDeficit(parseInt(e.target.value))}
-              className="w-full h-2 bg-white/10 rounded-full appearance-none cursor-pointer accent-blue-500"
+              className="w-full"
             />
-            <div className="flex justify-between text-[10px] text-gray-500 font-mono">
+            <div className="flex justify-between text-[10px] text-[#788078] font-mono">
               <span>-50% Drought</span>
               <span>Normal (0%)</span>
               <span>+50% Flood</span>
@@ -271,13 +271,13 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
           </div>
 
           {/* Slider 2: Input / Fuel Cost Shift */}
-          <div className="bg-white/5 rounded-2xl p-4 border border-white/5 space-y-2">
+          <div className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5] space-y-2.5">
             <div className="flex justify-between items-center text-xs">
-              <span className="text-gray-300 font-medium flex items-center gap-1.5">
-                <Zap size={14} className="text-amber-400" /> Input / Diesel Cost
+              <span className="text-[#252B27] font-medium flex items-center gap-1.5">
+                <Zap size={14} className="text-amber-700" /> Input / Diesel Cost
               </span>
-              <span className={`font-bold px-2 py-0.5 rounded text-xs ${
-                costChange > 0 ? 'bg-red-500/20 text-red-300' : costChange < 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-gray-300'
+              <span className={`font-semibold px-2 py-0.5 rounded text-xs ${
+                costChange > 0 ? 'bg-red-50 text-red-700 border border-red-200' : costChange < 0 ? 'bg-[#EDF3F0] text-[#245C45]' : 'bg-white text-[#788078] border border-[#E5E9E5]'
               }`}>
                 {costChange > 0 ? `+${costChange}%` : `${costChange}%`}
               </span>
@@ -289,9 +289,9 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
               step="5"
               value={costChange}
               onChange={(e) => setCostChange(parseInt(e.target.value))}
-              className="w-full h-2 bg-white/10 rounded-full appearance-none cursor-pointer accent-amber-500"
+              className="w-full"
             />
-            <div className="flex justify-between text-[10px] text-gray-500 font-mono">
+            <div className="flex justify-between text-[10px] text-[#788078] font-mono">
               <span>-30% Subsidy</span>
               <span>Baseline (0%)</span>
               <span>+50% Surge</span>
@@ -299,13 +299,13 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
           </div>
 
           {/* Slider 3: Market Price Shift */}
-          <div className="bg-white/5 rounded-2xl p-4 border border-white/5 space-y-2">
+          <div className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5] space-y-2.5">
             <div className="flex justify-between items-center text-xs">
-              <span className="text-gray-300 font-medium flex items-center gap-1.5">
-                <TrendingUp size={14} className="text-emerald-400" /> Mandi Price Shift
+              <span className="text-[#252B27] font-medium flex items-center gap-1.5">
+                <TrendingUp size={14} className="text-[#245C45]" /> Mandi Price Shift
               </span>
-              <span className={`font-bold px-2 py-0.5 rounded text-xs ${
-                priceChange > 0 ? 'bg-emerald-500/20 text-emerald-300' : priceChange < 0 ? 'bg-red-500/20 text-red-300' : 'bg-white/10 text-gray-300'
+              <span className={`font-semibold px-2 py-0.5 rounded text-xs ${
+                priceChange > 0 ? 'bg-[#EDF3F0] text-[#245C45]' : priceChange < 0 ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-white text-[#788078] border border-[#E5E9E5]'
               }`}>
                 {priceChange > 0 ? `+${priceChange}%` : `${priceChange}%`}
               </span>
@@ -317,9 +317,9 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
               step="5"
               value={priceChange}
               onChange={(e) => setPriceChange(parseInt(e.target.value))}
-              className="w-full h-2 bg-white/10 rounded-full appearance-none cursor-pointer accent-emerald-500"
+              className="w-full"
             />
-            <div className="flex justify-between text-[10px] text-gray-500 font-mono">
+            <div className="flex justify-between text-[10px] text-[#788078] font-mono">
               <span>-40% Glut</span>
               <span>Benchmark (0%)</span>
               <span>+40% Boom</span>
@@ -329,16 +329,16 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
 
         {/* Dynamic Takeaway Banner */}
         {simulation && (
-          <div className="mt-5 p-4 rounded-2xl bg-black/30 border border-white/10 flex items-start gap-3 text-xs">
-            <Activity className="text-purple-400 mt-0.5 shrink-0" size={16} />
+          <div className="mt-5 p-4 rounded-xl bg-[#F7F8F6] border border-[#E5E9E5] flex items-start gap-3 text-xs">
+            <Activity className="text-[#245C45] mt-0.5 shrink-0" size={16} />
             <div className="space-y-1">
-              <p className="font-semibold text-white">
+              <p className="font-medium text-[#252B27]">
                 Farmer Takeaway:{' '}
-                <span className={simulation.impactSummary.netProfitDeltaVsBaseline >= 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                <span className={simulation.impactSummary.netProfitDeltaVsBaseline >= 0 ? 'text-[#245C45]' : 'text-amber-800'}>
                   {simulation.impactSummary.keyTakeaway}
                 </span>
               </p>
-              <p className="text-gray-400">
+              <p className="text-[#788078]">
                 {simulation.impactSummary.irrigationAdvice}
               </p>
             </div>
@@ -349,75 +349,75 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
       {/* SECTION 2 — 4 RISK BANDS COMPARISON */}
       {simulation && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="text-base font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="text-emerald-400" size={18} /> {t('risk_bands')} & Financial Projections
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+              <ShieldCheck className="text-[#245C45]" size={18} /> {t('risk_bands')} &amp; Financial Projections
             </h4>
-            <span className="text-xs text-gray-500">Comparing Base, Pessimistic, Scenario Expected, and Optimistic bounds</span>
+            <span className="text-xs text-[#788078]">Comparing Base, Pessimistic, Scenario Expected, and Optimistic bounds</span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { key: 'baseline', data: simulation.bands.baseline, border: 'border-white/10', glow: '' },
-              { key: 'pessimistic', data: simulation.bands.pessimistic, border: 'border-red-500/20', glow: 'bg-red-950/10' },
-              { key: 'expected', data: simulation.bands.expected, border: 'border-purple-500/40', glow: 'bg-purple-950/20 ring-1 ring-purple-500/30' },
-              { key: 'optimistic', data: simulation.bands.optimistic, border: 'border-emerald-500/30', glow: 'bg-emerald-950/15' },
-            ].map(({ key, data, border, glow }) => (
+              { key: 'baseline', data: simulation.bands.baseline, border: 'border-[#E5E9E5]' },
+              { key: 'pessimistic', data: simulation.bands.pessimistic, border: 'border-red-200' },
+              { key: 'expected', data: simulation.bands.expected, border: 'border-[#245C45] ring-1 ring-[#245C45]/20' },
+              { key: 'optimistic', data: simulation.bands.optimistic, border: 'border-[#245C45]/40' },
+            ].map(({ key, data, border }) => (
               <div
                 key={key}
-                className={`bg-gray-900/60 backdrop-blur-xl rounded-2xl p-5 border ${border} ${glow} flex flex-col justify-between transition-all`}
+                className={`bg-white rounded-xl p-5 border ${border} shadow-xs flex flex-col justify-between`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <span className={`text-xs font-bold uppercase tracking-wider ${
-                      key === 'expected' ? 'text-purple-300' : key === 'optimistic' ? 'text-emerald-300' : key === 'pessimistic' ? 'text-red-300' : 'text-gray-300'
+                    <span className={`text-xs font-semibold uppercase tracking-wider ${
+                      key === 'expected' || key === 'optimistic' ? 'text-[#245C45]' : key === 'pessimistic' ? 'text-red-700' : 'text-[#788078]'
                     }`}>
                       {data.label}
                     </span>
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${riskColors[data.riskLevel] || ''}`}>
+                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border ${riskColors[data.riskLevel] || ''}`}>
                       {data.riskLevel} Risk
                     </span>
                   </div>
 
                   <div className="mb-4">
-                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Net Profit</span>
-                    <p className={`text-2xl font-black ${
-                      data.netProfit >= 0 ? 'text-emerald-300' : 'text-red-300'
+                    <span className="text-[10px] text-[#788078] uppercase tracking-wider block">Net Profit</span>
+                    <p className={`text-2xl font-semibold ${
+                      data.netProfit >= 0 ? 'text-[#252B27]' : 'text-red-700'
                     }`}>
                       ₹{data.netProfit.toLocaleString()}
                     </p>
-                    <span className="text-[11px] text-gray-500 font-mono">
+                    <span className="text-[11px] text-[#788078] font-mono">
                       ≈ ₹{data.profitPerAcre.toLocaleString()} / acre
                     </span>
                   </div>
 
-                  <div className="space-y-2 text-xs border-t border-white/5 pt-3 mb-4">
+                  <div className="space-y-2 text-xs border-t border-[#E5E9E5] pt-3 mb-4">
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Yield:</span>
-                      <span className="text-white font-medium">{data.expectedYieldQuintals} q</span>
+                      <span className="text-[#788078]">Yield:</span>
+                      <span className="text-[#252B27] font-medium">{data.expectedYieldQuintals} q</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Mandi Price:</span>
-                      <span className="text-white font-medium">₹{data.expectedPricePerQuintal}/q</span>
+                      <span className="text-[#788078]">Mandi Price:</span>
+                      <span className="text-[#252B27] font-medium">₹{data.expectedPricePerQuintal}/q</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Gross Rev:</span>
-                      <span className="text-gray-300">₹{data.grossRevenue.toLocaleString()}</span>
+                      <span className="text-[#788078]">Gross Rev:</span>
+                      <span className="text-[#252B27]">₹{data.grossRevenue.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Total Costs:</span>
-                      <span className="text-gray-300">₹{data.totalCost.toLocaleString()}</span>
+                      <span className="text-[#788078]">Total Costs:</span>
+                      <span className="text-[#252B27]">₹{data.totalCost.toLocaleString()}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="border-t border-white/5 pt-2.5">
-                  <p className="text-[10px] text-gray-500 italic line-clamp-2">
+                <div className="border-t border-[#E5E9E5] pt-2.5">
+                  <p className="text-[10px] text-[#788078] italic line-clamp-2">
                     {data.assumptions[0]}
                   </p>
-                  <div className="flex justify-between text-[10px] text-gray-500 mt-2 font-mono">
+                  <div className="flex justify-between text-[10px] text-[#788078] mt-2 font-mono">
                     <span>Confidence:</span>
-                    <span className="text-emerald-400">{data.confidencePct}%</span>
+                    <span className="text-[#245C45] font-medium">{data.confidencePct}%</span>
                   </div>
                 </div>
               </div>
@@ -428,85 +428,79 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
 
       {/* SECTION 3 — ACTION ALTERNATIVES STRATEGIES */}
       {alternatives && (
-        <div className="space-y-4 pt-4 border-t border-white/5">
+        <div className="space-y-4 pt-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <Zap className="text-amber-400" size={18} /> {t('action_alternatives')} (Strategy Packages)
+                <h4 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+                  <Zap className="text-[#245C45]" size={17} /> {t('action_alternatives')} (Strategy Packages)
                 </h4>
-                {altLoading && <RefreshCw size={14} className="text-amber-400 animate-spin" />}
+                {altLoading && <RefreshCw size={14} className="text-[#245C45] animate-spin" />}
               </div>
-              <p className="text-xs text-gray-400">{alternatives.decisionSummary}</p>
+              <p className="text-xs text-[#788078] mt-0.5">{alternatives.decisionSummary}</p>
             </div>
-            <span className="text-xs text-gray-500 bg-white/5 px-3 py-1 rounded-lg">
+            <span className="text-xs text-[#788078] bg-white border border-[#E5E9E5] px-3 py-1 rounded-lg">
               3 Distinct Strategies with Explicit Trade-offs
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {alternatives.strategies.map((strat) => (
               <div
                 key={strat.category}
-                className={`bg-gray-900/60 backdrop-blur-xl rounded-3xl p-6 border flex flex-col justify-between transition-all ${
+                className={`bg-white rounded-xl p-5 border flex flex-col justify-between shadow-xs ${
                   strat.isRecommended
-                    ? 'border-emerald-500/40 bg-emerald-950/20 ring-2 ring-emerald-500/20 shadow-xl'
-                    : 'border-white/10 hover:border-white/20'
+                    ? 'border-[#245C45] ring-1 ring-[#245C45]/20'
+                    : 'border-[#E5E9E5]'
                 }`}
               >
                 <div>
                   {/* Category Header */}
                   <div className="flex items-center justify-between mb-2">
-                    <span className={`text-[11px] font-extrabold uppercase px-2.5 py-1 rounded-lg ${
-                      strat.category === 'MAX YIELD'
-                        ? 'bg-blue-500/20 text-blue-300'
-                        : strat.category === 'RESOURCE SAVER'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-amber-500/20 text-amber-300'
-                    }`}>
+                    <span className="text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-md bg-[#F7F8F6] border border-[#E5E9E5] text-[#252B27]">
                       {strat.category}
                     </span>
                     {strat.isRecommended && (
-                      <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
+                      <span className="text-[10px] font-semibold text-[#245C45] bg-[#EDF3F0] px-2 py-0.5 rounded-md border border-[#245C45]/20 flex items-center gap-1">
                         <CheckCircle2 size={11} /> Recommended
                       </span>
                     )}
                   </div>
 
-                  <h5 className="text-base font-bold text-white mt-2">{strat.title}</h5>
-                  <p className="text-xs text-gray-400 mt-1 mb-4 leading-relaxed">{strat.tagline}</p>
+                  <h5 className="text-base font-semibold text-[#252B27] mt-2">{strat.title}</h5>
+                  <p className="text-xs text-[#788078] mt-1 mb-4 leading-relaxed">{strat.tagline}</p>
 
                   {/* Financial projections */}
-                  <div className="bg-white/5 rounded-2xl p-4 mb-4 border border-white/5">
+                  <div className="bg-[#F7F8F6] rounded-lg p-3.5 mb-4 border border-[#E5E9E5]">
                     <div className="grid grid-cols-2 gap-2 text-center">
                       <div>
-                        <span className="text-[10px] text-gray-500 uppercase block">Est. Net Profit</span>
-                        <span className="text-lg font-extrabold text-emerald-300">
+                        <span className="text-[10px] text-[#788078] uppercase block">Est. Net Profit</span>
+                        <span className="text-lg font-semibold text-[#245C45]">
                           ₹{strat.financialProjection.projectedNetProfit.toLocaleString()}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-gray-500 uppercase block">Expected Yield</span>
-                        <span className="text-lg font-extrabold text-white">
+                        <span className="text-[10px] text-[#788078] uppercase block">Expected Yield</span>
+                        <span className="text-lg font-semibold text-[#252B27]">
                           {strat.financialProjection.projectedYieldQuintals} q
                         </span>
                       </div>
                     </div>
-                    <div className="mt-2 pt-2 border-t border-white/5 flex justify-between text-[11px] text-gray-400 font-mono">
+                    <div className="mt-2 pt-2 border-t border-[#E5E9E5] flex justify-between text-[11px] text-[#788078] font-mono">
                       <span>Projected ROI:</span>
-                      <span className="text-emerald-400 font-semibold">{strat.financialProjection.roiPercentage}%</span>
+                      <span className="text-[#245C45] font-semibold">{strat.financialProjection.roiPercentage}%</span>
                     </div>
                   </div>
 
                   {/* Recommended Action Steps */}
-                  <div className="space-y-2 mb-4">
-                    <span className="text-[11px] font-semibold text-gray-300 uppercase tracking-wider block">
+                  <div className="space-y-1.5 mb-4">
+                    <span className="text-[11px] font-semibold text-[#252B27] uppercase tracking-wider block">
                       Key Actions:
                     </span>
                     <ul className="space-y-1.5">
                       {strat.recommendedActions.map((act, i) => (
-                        <li key={i} className="text-xs text-gray-300 flex items-start gap-1.5">
-                          <span className="text-emerald-400 mt-0.5 font-bold">•</span>
+                        <li key={i} className="text-xs text-[#252B27] flex items-start gap-1.5">
+                          <span className="text-[#245C45] mt-0.5 font-bold">•</span>
                           <span>{act}</span>
                         </li>
                       ))}
@@ -514,34 +508,34 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
                   </div>
 
                   {/* Resource Intensity */}
-                  <div className="bg-black/20 rounded-xl p-3 border border-white/5 text-[11px] space-y-1.5 mb-4">
-                    <div className="flex justify-between text-gray-400">
+                  <div className="bg-[#F7F8F6] rounded-lg p-3 border border-[#E5E9E5] text-[11px] space-y-1.5 mb-4">
+                    <div className="flex justify-between text-[#788078]">
                       <span>Water Usage:</span>
-                      <span className={`font-semibold ${strat.resourceRequirement.waterUsage === 'Low' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      <span className={`font-medium ${strat.resourceRequirement.waterUsage === 'Low' ? 'text-[#245C45]' : 'text-amber-700'}`}>
                         {strat.resourceRequirement.waterUsage}
                       </span>
                     </div>
-                    <div className="flex justify-between text-gray-400">
+                    <div className="flex justify-between text-[#788078]">
                       <span>Input Investment:</span>
-                      <span className={`font-semibold ${strat.resourceRequirement.inputInvestment === 'Low' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      <span className={`font-medium ${strat.resourceRequirement.inputInvestment === 'Low' ? 'text-[#245C45]' : 'text-amber-700'}`}>
                         {strat.resourceRequirement.inputInvestment}
                       </span>
                     </div>
-                    <div className="flex justify-between text-gray-400">
+                    <div className="flex justify-between text-[#788078]">
                       <span>Labor Need:</span>
-                      <span className="text-gray-200 font-semibold">{strat.resourceRequirement.laborIntensity}</span>
+                      <span className="text-[#252B27] font-medium">{strat.resourceRequirement.laborIntensity}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Trade-off and Risk */}
-                <div className="border-t border-white/5 pt-3 space-y-2 text-xs">
-                  <div className="bg-amber-500/5 p-2.5 rounded-xl border border-amber-500/10">
-                    <span className="text-[10px] text-amber-400 font-semibold block mb-0.5">⚠️ Primary Risk:</span>
-                    <p className="text-[11px] text-gray-400 leading-snug">{strat.mainRisk}</p>
+                <div className="border-t border-[#E5E9E5] pt-3 space-y-2 text-xs">
+                  <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                    <span className="text-[10px] text-amber-800 font-semibold block mb-0.5">Primary Risk:</span>
+                    <p className="text-[11px] text-amber-900/90 leading-snug">{strat.mainRisk}</p>
                   </div>
-                  <div className="text-[11px] text-gray-400">
-                    <strong className="text-gray-300">Trade-Off:</strong> {strat.tradeOff}
+                  <div className="text-[11px] text-[#788078]">
+                    <strong className="text-[#252B27]">Trade-Off:</strong> {strat.tradeOff}
                   </div>
                 </div>
               </div>

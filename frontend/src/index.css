@@ -10,19 +10,17 @@
 
   body {
     font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background-color: #030712;
-    color: #d1d5db;
+    background-color: #F7F8F6;
+    color: #252B27;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   html {
-    /* Ensure any anchor-based scroll always clears the 64px fixed navbar */
-    scroll-padding-top: 4rem; /* = h-16 */
+    scroll-padding-top: 4rem;
     scroll-behavior: smooth;
   }
 
-  /* Custom scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -33,12 +31,12 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
+    background: #D1D6D1;
     border-radius: 3px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.15);
+    background: #A8B0A8;
   }
 }
 
@@ -52,41 +50,6 @@
     display: none;
   }
 
-  /* Glassmorphism */
-  .glass {
-    background: rgba(17, 24, 39, 0.6);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-  }
-
-  /* Gradient text */
-  .gradient-text {
-    background: linear-gradient(135deg, #6ee7b7, #34d399, #2dd4bf);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* Animated gradient border */
-  .gradient-border {
-    position: relative;
-    border-radius: 1rem;
-  }
-  .gradient-border::before {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    background: linear-gradient(135deg, #10b98150, #06b6d450, #8b5cf650);
-    z-index: -1;
-  }
-
-  /* Pulse glow animation */
-  .glow-emerald {
-    box-shadow: 0 0 20px rgba(16, 185, 129, 0.15);
-  }
-
-  /* Line clamp */
   .line-clamp-2 {
     overflow: hidden;
     display: -webkit-box;
@@ -99,9 +62,9 @@
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 6px;
+  border-radius: 9999px;
+  background: #E5E9E5;
   outline: none;
 }
 
@@ -111,39 +74,40 @@ input[type="range"]::-webkit-slider-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: #245C45;
   cursor: pointer;
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
-  transition: transform 0.2s;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease;
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
+  transform: scale(1.1);
 }
 
 input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: #245C45;
   cursor: pointer;
-  border: none;
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
 /* ─── Leaflet Map Fix ─────────────────────────────────────────── */
 .leaflet-container {
-  background: #111827 !important;
-  border-radius: 1rem;
+  background: #EEF1EE !important;
+  border-radius: 0.75rem;
 }
 
 .leaflet-control-attribution {
-  background: rgba(17, 24, 39, 0.8) !important;
-  color: #6b7280 !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: #788078 !important;
   font-size: 9px !important;
-  border-radius: 8px !important;
+  border-radius: 6px !important;
 }
 
 .leaflet-control-attribution a {
-  color: #10b981 !important;
+  color: #245C45 !important;
 }

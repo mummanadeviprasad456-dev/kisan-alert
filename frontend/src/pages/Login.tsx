@@ -35,69 +35,54 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Animated background */}
-      <div className="absolute inset-0">
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-green-600/10 rounded-full blur-3xl animate-pulse delay-1000" />
-        <div className="absolute top-1/2 left-1/2 w-64 h-64 bg-teal-500/5 rounded-full blur-3xl animate-pulse delay-500" />
-      </div>
-
-      {/* Grid pattern overlay */}
-      <div
-        className="absolute inset-0 opacity-[0.03]"
-        style={{
-          backgroundImage: 'linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px)',
-          backgroundSize: '60px 60px',
-        }}
-      />
-
-      <div className="relative w-full max-w-md">
+    <div className="min-h-screen bg-[#F7F8F6] flex items-center justify-center p-4">
+      <div className="w-full max-w-md">
         {/* Logo Section */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-emerald-400 to-green-600 rounded-2xl shadow-2xl shadow-emerald-500/30 mb-4">
-            <Sprout size={32} className="text-white" />
+          <div className="inline-flex items-center justify-center w-12 h-12 bg-[#245C45] rounded-xl shadow-xs mb-3">
+            <Sprout size={24} className="text-white" />
           </div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-emerald-300 via-green-400 to-teal-300 bg-clip-text text-transparent">
+          <h1 className="text-2xl font-semibold text-[#252B27] tracking-tight">
             {t('app_name')}
           </h1>
-          <p className="text-gray-500 text-sm mt-1">{t('tagline')}</p>
+          <p className="text-[#788078] text-sm mt-1">{t('tagline')}</p>
         </div>
 
         {/* Login Card */}
-        <div className="bg-gray-900/60 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
-          <h2 className="text-xl font-semibold text-white mb-6">{t('login')}</h2>
+        <div className="bg-white border border-[#E5E9E5] rounded-2xl p-7 shadow-xs">
+          <h2 className="text-lg font-semibold text-[#252B27] mb-5">{t('login')}</h2>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-400 mb-2">{t('email')}</label>
+              <label className="block text-xs font-medium text-[#252B27] mb-1.5">{t('email')}</label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all"
+                className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-sm text-[#252B27] placeholder-[#788078]/60 focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45] transition-colors"
                 placeholder="farmer@example.com"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-400 mb-2">{t('password')}</label>
+              <label className="block text-xs font-medium text-[#252B27] mb-1.5">{t('password')}</label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all pr-12"
+                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-sm text-[#252B27] placeholder-[#788078]/60 focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45] transition-colors pr-10"
                   placeholder="••••••••"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#788078] hover:text-[#252B27]"
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
@@ -105,28 +90,28 @@ const Login: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-gradient-to-r from-emerald-500 to-green-600 text-white font-semibold py-3 rounded-xl hover:from-emerald-400 hover:to-green-500 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40"
+              className="w-full bg-[#245C45] hover:bg-[#1D4B38] text-white font-medium text-sm py-2.5 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#245C45]/40"
             >
               {loading ? (
-                <div className="animate-spin h-5 w-5 border-2 border-white/30 border-t-white rounded-full" />
+                <div className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
               ) : (
                 <>
                   {t('login')}
-                  <ArrowRight size={18} />
+                  <ArrowRight size={16} />
                 </>
               )}
             </button>
           </form>
 
           {/* Demo Buttons */}
-          <div className="mt-6 pt-6 border-t border-white/5">
-            <p className="text-xs text-gray-600 text-center mb-3">Quick Demo Access</p>
+          <div className="mt-6 pt-5 border-t border-[#E5E9E5]">
+            <p className="text-xs text-[#788078] text-center mb-2.5">Quick Demo Access</p>
             <div className="grid grid-cols-3 gap-2">
               {['farmer', 'expert', 'admin'].map((role) => (
                 <button
                   key={role}
                   onClick={() => handleDemoLogin(role)}
-                  className="bg-white/5 hover:bg-emerald-500/10 border border-white/5 hover:border-emerald-500/20 rounded-xl py-2 text-xs font-medium text-gray-400 hover:text-emerald-300 transition-all capitalize"
+                  className="bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] hover:border-[#245C45]/30 rounded-lg py-2 text-xs font-medium text-[#252B27] hover:text-[#245C45] transition-colors capitalize focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
                 >
                   {t(role)}
                 </button>
@@ -134,9 +119,9 @@ const Login: React.FC = () => {
             </div>
           </div>
 
-          <p className="text-center text-gray-500 text-sm mt-6">
+          <p className="text-center text-[#788078] text-xs mt-5">
             {t('no_account')}{' '}
-            <Link to="/register" className="text-emerald-400 hover:text-emerald-300 font-medium">
+            <Link to="/register" className="text-[#245C45] hover:underline font-medium">
               {t('register')}
             </Link>
           </p>

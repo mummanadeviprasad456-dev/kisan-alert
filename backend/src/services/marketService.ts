@@ -27,13 +27,19 @@ export interface FarmProfile {
 }
 
 // ─── Market Mandi Data Models ────────────────────────────────────
+export type MarketVerificationStatus = 'verified_location' | 'demo_benchmark';
+export type MarketCategory = 'local_apmc' | 'regional_benchmark';
+
 export interface MandiMarketInfo {
   mandiId: string;
   name: string;
+  town: string;
   district: string;
   state: string;
   lat: number;
   lng: number;
+  verificationStatus: MarketVerificationStatus;
+  marketCategory: MarketCategory;
   commodity: string;
   variety: string;
   currentPricePerQuintal: number; // ₹ per quintal (1 quintal = 100 kg)
@@ -41,9 +47,12 @@ export interface MandiMarketInfo {
   priceChange7d: number;
   trend: 'up' | 'down' | 'stable';
   trendPercentage: number;
+  isLivePrice: boolean;
   distanceKm: number;
-  transportCostRatePerKmPerTonne: number; // typically ₹12-18/km/tonne in India
-  estimatedTransportCost: number; // ₹
+  distanceType: 'approx_straight_line';
+  transportCostRatePerKmPerTonne: number; // illustrative assumption: ₹14/km/tonne
+  estimatedTransportCost: number; // ₹ (illustrative estimate using straight-line distance)
+  transportCostAssumptions: string;
   expectedYieldTonnes: number;
   expectedYieldQuintals: number;
   grossRevenue: number; // ₹
@@ -51,7 +60,7 @@ export interface MandiMarketInfo {
   netProfit: number; // ₹
   profitPerAcre: number; // ₹/acre
   priceTimestamp: string;
-  dataSource: string; // e.g., "DEMO DATA (Simulated Agmarknet Feed)"
+  dataSource: string;
   dataQualityConfidence: number; // 0-100 percentage
   isBestMarket: boolean;
 }
@@ -61,6 +70,11 @@ export interface MarketIntelligenceResponse {
   acreage: number;
   expectedYieldQuintals: number;
   totalInputCost: number;
+  isLiveData: boolean;
+  dataSourceSummary: string;
+  requiredAdditionalSources?: string[];
+  nearbyMarkets: MandiMarketInfo[];
+  regionalMarkets: MandiMarketInfo[];
   markets: MandiMarketInfo[];
   recommendedMarket: MandiMarketInfo;
   marketInsights: {
@@ -142,14 +156,28 @@ export interface IMarketDataProvider {
  * Provides realistic benchmark mandi rates across Telangana & Andhra Pradesh.
  */
 export class DemoAgmarknetProvider implements IMarketDataProvider {
-  private readonly mandis = [
-    { id: 'm1', name: 'Gaddiannaram Fruit & Grain Market', district: 'Hyderabad', state: 'Telangana', lat: 17.362, lng: 78.528 },
-    { id: 'm2', name: 'Enumamula Agriculture Market', district: 'Warangal', state: 'Telangana', lat: 17.978, lng: 79.610 },
-    { id: 'm3', name: 'Nizamabad Agricultural Market Yard', district: 'Nizamabad', state: 'Telangana', lat: 18.672, lng: 78.094 },
-    { id: 'm4', name: 'Guntur Mirchi & Grain Yard', district: 'Guntur', state: 'Andhra Pradesh', lat: 16.306, lng: 80.436 },
-    { id: 'm5', name: 'Khammam APMC Market Yard', district: 'Khammam', state: 'Telangana', lat: 17.247, lng: 80.151 },
-    { id: 'm6', name: 'Mahbubnagar Agriculture Market', district: 'Mahbubnagar', state: 'Telangana', lat: 16.745, lng: 77.989 },
-    { id: 'm7', name: 'Suryapet Grain & Seed Market', district: 'Suryapet', state: 'Telangana', lat: 17.143, lng: 79.623 },
+  // Verified Andhra Pradesh Local APMC / Agricultural Market Committee Directory
+  // Coordinates reflect verified town/market yard locations in Kakinada, East Godavari & Konaseema regions.
+  private readonly verifiedLocalMandis = [
+    { id: 'ap-peddapuram', name: 'Peddapuram Agricultural Market Committee (AMC)', town: 'Peddapuram', district: 'Kakinada', state: 'Andhra Pradesh', lat: 17.0773, lng: 82.1380 },
+    { id: 'ap-samalkot', name: 'Samalkot Agricultural Market Committee (AMC)', town: 'Samalkot', district: 'Kakinada', state: 'Andhra Pradesh', lat: 17.0531, lng: 82.1763 },
+    { id: 'ap-pithapuram', name: 'Pithapuram Agricultural Market Committee (AMC)', town: 'Pithapuram', district: 'Kakinada', state: 'Andhra Pradesh', lat: 17.1165, lng: 82.2533 },
+    { id: 'ap-rajahmundry', name: 'Rajahmundry Agricultural Market Committee (AMC)', town: 'Rajahmundry (Rajamahendravaram)', district: 'East Godavari', state: 'Andhra Pradesh', lat: 17.0005, lng: 81.8040 },
+    { id: 'ap-kakinada', name: 'Kakinada Agricultural Market Committee (AMC)', town: 'Kakinada', district: 'Kakinada', state: 'Andhra Pradesh', lat: 16.9891, lng: 82.2475 },
+    { id: 'ap-mandapeta', name: 'Mandapeta Agricultural Market Committee (AMC)', town: 'Mandapeta', district: 'Dr. B.R. Ambedkar Konaseema', state: 'Andhra Pradesh', lat: 16.8617, lng: 81.9278 },
+    { id: 'ap-ravulapalem', name: 'Ravulapalem Agricultural Market Committee (AMC)', town: 'Ravulapalem', district: 'Dr. B.R. Ambedkar Konaseema', state: 'Andhra Pradesh', lat: 16.7628, lng: 81.8414 },
+    { id: 'ap-tuni', name: 'Tuni Agricultural Market Committee (AMC)', town: 'Tuni', district: 'Kakinada', state: 'Andhra Pradesh', lat: 17.3592, lng: 82.5467 },
+  ];
+
+  // Regional & Distant Benchmark Demo Mandis (Telangana & Coastal AP)
+  private readonly regionalBenchmarkMandis = [
+    { id: 'm1', name: 'Gaddiannaram Fruit & Grain Market', town: 'Gaddiannaram', district: 'Hyderabad', state: 'Telangana', lat: 17.362, lng: 78.528 },
+    { id: 'm2', name: 'Enumamula Agriculture Market', town: 'Enumamula (Warangal)', district: 'Warangal', state: 'Telangana', lat: 17.978, lng: 79.610 },
+    { id: 'm3', name: 'Nizamabad Agricultural Market Yard', town: 'Nizamabad', district: 'Nizamabad', state: 'Telangana', lat: 18.672, lng: 78.094 },
+    { id: 'm4', name: 'Guntur Mirchi & Grain Yard', town: 'Guntur', district: 'Guntur', state: 'Andhra Pradesh', lat: 16.306, lng: 80.436 },
+    { id: 'm5', name: 'Khammam APMC Market Yard', town: 'Khammam', district: 'Khammam', state: 'Telangana', lat: 17.247, lng: 80.151 },
+    { id: 'm6', name: 'Mahbubnagar Agriculture Market', town: 'Mahbubnagar', district: 'Mahbubnagar', state: 'Telangana', lat: 16.745, lng: 77.989 },
+    { id: 'm7', name: 'Suryapet Grain & Seed Market', town: 'Suryapet', district: 'Suryapet', state: 'Telangana', lat: 17.143, lng: 79.623 },
   ];
 
   // Benchmark prices per quintal for key crops (₹)
@@ -191,11 +219,24 @@ export class DemoAgmarknetProvider implements IMarketDataProvider {
     const cropKey = (cropConfig.cropId || 'generic') as keyof typeof this.cropBenchmarks;
     const benchmark = this.cropBenchmarks[cropKey] || this.cropBenchmarks.generic;
 
-    // Generate Mandi market evaluations
-    const evaluatedMandis: MandiMarketInfo[] = this.mandis.map((m, idx) => {
+    const combinedDirectory = [
+      ...this.verifiedLocalMandis.map((m) => ({
+        ...m,
+        verificationStatus: 'verified_location' as MarketVerificationStatus,
+        marketCategory: 'local_apmc' as MarketCategory,
+      })),
+      ...this.regionalBenchmarkMandis.map((m) => ({
+        ...m,
+        verificationStatus: 'demo_benchmark' as MarketVerificationStatus,
+        marketCategory: 'regional_benchmark' as MarketCategory,
+      })),
+    ];
+
+    // Generate Mandi market evaluations using Haversine distance
+    const evaluatedMandis: MandiMarketInfo[] = combinedDirectory.map((m, idx) => {
       const distance = calculateDistanceKm(params.lat, params.lon, m.lat, m.lng);
-      
-      // Deterministic pseudo-variation based on mandi index
+
+      // Deterministic benchmark price variation (DEMO DATA until live Agmarknet API is configured)
       const priceOffset = ((idx * 47) % (benchmark.variance * 2)) - benchmark.variance;
       const currentPrice = Math.round(benchmark.basePrice + priceOffset);
       const previousPrice = Math.round(currentPrice - (((idx * 19) % 80) - 35));
@@ -211,10 +252,13 @@ export class DemoAgmarknetProvider implements IMarketDataProvider {
       return {
         mandiId: m.id,
         name: m.name,
+        town: m.town,
         district: m.district,
         state: m.state,
         lat: m.lat,
         lng: m.lng,
+        verificationStatus: m.verificationStatus,
+        marketCategory: m.marketCategory,
         commodity: cropConfig.cropName,
         variety: benchmark.variety,
         currentPricePerQuintal: currentPrice,
@@ -222,9 +266,12 @@ export class DemoAgmarknetProvider implements IMarketDataProvider {
         priceChange7d,
         trend,
         trendPercentage,
+        isLivePrice: false,
         distanceKm: distance,
+        distanceType: 'approx_straight_line',
         transportCostRatePerKmPerTonne: 14,
         estimatedTransportCost: transportCost,
+        transportCostAssumptions: 'Illustrative estimate: ₹350 base handling + ₹14/km/tonne × approx. straight-line Haversine distance (not road distance).',
         expectedYieldTonnes: yieldTonnes,
         expectedYieldQuintals: yieldQuintals,
         grossRevenue,
@@ -232,38 +279,71 @@ export class DemoAgmarknetProvider implements IMarketDataProvider {
         netProfit,
         profitPerAcre,
         priceTimestamp: new Date().toISOString(),
-        dataSource: 'DEMO DATA (Simulated Agmarknet Feed)',
-        dataQualityConfidence: 94,
+        dataSource:
+          m.verificationStatus === 'verified_location'
+            ? 'Verified APMC Location • DEMO Benchmark Price'
+            : 'DEMO Benchmark Mandi • DEMO Benchmark Price',
+        dataQualityConfidence: m.verificationStatus === 'verified_location' ? 90 : 75,
         isBestMarket: false,
       };
     });
 
-    // Sort by Net Profit descending
-    evaluatedMandis.sort((a, b) => b.netProfit - a.netProfit);
-    if (evaluatedMandis.length > 0) {
-      evaluatedMandis[0].isBestMarket = true;
+    // Sort all markets by ascending Haversine distance (nearest to farthest)
+    evaluatedMandis.sort((a, b) => a.distanceKm - b.distanceKm);
+
+    // Split into verified nearby local markets (<= 100 km) and regional/distant markets
+    const nearbyMarkets = evaluatedMandis.filter(
+      (m) => m.verificationStatus === 'verified_location' && m.distanceKm <= 100
+    );
+    const regionalMarkets = evaluatedMandis.filter(
+      (m) => !(m.verificationStatus === 'verified_location' && m.distanceKm <= 100)
+    );
+
+    // Order combined list with nearby verified markets first, then regional/distant markets
+    const orderedMarkets = [...nearbyMarkets, ...regionalMarkets];
+
+    // Identify best net-profit market (preferring nearby verified markets when available)
+    const recommendationPool = nearbyMarkets.length > 0 ? nearbyMarkets : orderedMarkets;
+    let bestProfitMarket = recommendationPool[0];
+    for (const candidate of recommendationPool) {
+      if (candidate.netProfit > bestProfitMarket.netProfit) {
+        bestProfitMarket = candidate;
+      }
+    }
+    if (bestProfitMarket) {
+      bestProfitMarket.isBestMarket = true;
     }
 
-    const recommendedMarket = evaluatedMandis[0];
+    const recommendedMarket = bestProfitMarket;
 
-    // Find highest price and lowest transport
-    const highestPriceMarket = [...evaluatedMandis].sort((a, b) => b.currentPricePerQuintal - a.currentPricePerQuintal)[0];
-    const lowestTransportMarket = [...evaluatedMandis].sort((a, b) => a.distanceKm - b.distanceKm)[0];
+    // Find highest price and lowest distance
+    const highestPriceMarket = [...orderedMarkets].sort((a, b) => b.currentPricePerQuintal - a.currentPricePerQuintal)[0];
+    const lowestTransportMarket = orderedMarkets[0];
 
     return {
       crop: cropConfig.cropName,
       acreage,
       expectedYieldQuintals: yieldQuintals,
       totalInputCost: totalInput,
-      markets: evaluatedMandis,
+      isLiveData: false,
+      dataSourceSummary:
+        nearbyMarkets.length > 0
+          ? `Verified Andhra Pradesh APMC locations (${nearbyMarkets.length} within 100 km) with DEMO benchmark prices`
+          : 'No verified local APMC records within 100 km of your coordinates — showing regional DEMO benchmark mandis',
+      requiredAdditionalSources: [
+        'AGMARKNET_API_KEY (data.gov.in) for live mandi commodity prices',
+        'Nationwide Places / APMC Geocoding directory for verified local markets outside Andhra Pradesh',
+      ],
+      nearbyMarkets,
+      regionalMarkets,
+      markets: orderedMarkets,
       recommendedMarket,
       marketInsights: {
-        highestPriceMarket: `${highestPriceMarket.name} (₹${highestPriceMarket.currentPricePerQuintal}/quintal)`,
-        lowestTransportCostMarket: `${lowestTransportMarket.name} (${lowestTransportMarket.distanceKm} km, ₹${lowestTransportMarket.estimatedTransportCost} transport)`,
-        optimalHarvestPriceTiming: recommendedMarket.trend === 'up'
-          ? 'Prices have been trending upward over the past week (+ ' + recommendedMarket.trendPercentage + '%). Selling at peak mandi yields the highest net margin.'
-          : 'Prices are holding steady. Consider transport logistics to lock in maximum return.',
-        summary: `Selling ${yieldQuintals} quintals at ${recommendedMarket.name} yields an estimated Net Profit of ₹${recommendedMarket.netProfit.toLocaleString()} (₹${recommendedMarket.profitPerAcre.toLocaleString()}/acre) after transport & input deductions.`,
+        highestPriceMarket: `${highestPriceMarket.name} (DEMO ₹${highestPriceMarket.currentPricePerQuintal}/quintal)`,
+        lowestTransportCostMarket: `${lowestTransportMarket.name} (~${lowestTransportMarket.distanceKm} km straight-line, est. ₹${lowestTransportMarket.estimatedTransportCost} transport)`,
+        optimalHarvestPriceTiming:
+          'DEMO ONLY: Simulated benchmark prices are illustrative. Verify live Agmarknet rates before making selling decisions.',
+        summary: `Illustrative DEMO comparison for ${yieldQuintals} quintals at ${recommendedMarket.name}: simulated net figure ₹${recommendedMarket.netProfit.toLocaleString()} (not actual expected earnings).`,
       },
     };
   }

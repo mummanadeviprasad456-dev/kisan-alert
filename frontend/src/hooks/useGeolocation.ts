@@ -1,8 +1,9 @@
 import { useState, useCallback } from 'react';
 
-interface GeoPosition {
+export interface GeoPosition {
   lat: number;
   lng: number;
+  accuracy?: number;
 }
 
 interface UseGeolocationReturn {
@@ -12,7 +13,18 @@ interface UseGeolocationReturn {
   requestLocation: () => void;
 }
 
-const FALLBACK = { lat: 17.385, lng: 78.4867 }; // Hyderabad – only if GPS fails
+const mapGeolocationError = (err: GeolocationPositionError): string => {
+  switch (err.code) {
+    case 1: // PERMISSION_DENIED
+      return 'Location permission denied. Please allow location access in your browser settings and try again.';
+    case 2: // POSITION_UNAVAILABLE
+      return 'Location is unavailable. Please check your device GPS or network connection and try again.';
+    case 3: // TIMEOUT
+      return 'Location request timed out. Please try again.';
+    default:
+      return err.message || 'Unable to detect your current location.';
+  }
+};
 
 const useGeolocation = (): UseGeolocationReturn => {
   const [position, setPosition] = useState<GeoPosition | null>(null);
@@ -20,9 +32,15 @@ const useGeolocation = (): UseGeolocationReturn => {
   const [loading, setLoading] = useState(false);
 
   const requestLocation = useCallback(() => {
-    if (!navigator.geolocation) {
-      setError('Geolocation not supported by this browser');
-      setPosition(FALLBACK);
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setError('Location detection requires a secure origin (HTTPS or localhost).');
+      setLoading(false);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Geolocation is not supported by this browser.');
+      setLoading(false);
       return;
     }
 
@@ -31,12 +49,16 @@ const useGeolocation = (): UseGeolocationReturn => {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setPosition({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        });
+        setError(null);
         setLoading(false);
       },
       (err) => {
-        setError(err.message);
-        setPosition(FALLBACK); // fallback only on failure
+        setError(mapGeolocationError(err));
         setLoading(false);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }

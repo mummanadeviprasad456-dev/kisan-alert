@@ -19,6 +19,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAuthenticated();
       allow write: if isOwner(userId) || (isAuthenticated() && getUserRole() == 'admin');
+
+      // Private per-user alerts (strict owner isolation)
+      match /alerts/{alertId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Farms Collection rules

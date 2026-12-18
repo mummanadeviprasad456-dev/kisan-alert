@@ -4,6 +4,7 @@ import { getCurrentWeather, getIrrigationAdvice } from '../controllers/weatherCo
 import { getCropRecommendation, detectDisease, getAiAdvisory } from '../controllers/aiController';
 import { sendSMS, sendBulkAlerts } from '../controllers/smsController';
 import { getMarketPrices } from '../controllers/marketController';
+import { evaluateAlerts } from '../controllers/alertController';
 import {
   getHarvestTiming,
   getActionAlternatives,
@@ -26,6 +27,30 @@ const upload = multer({
   },
 });
 
+const ADVISORY_ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+]);
+
+// Multer for in-memory Expert Advisor attachments (never persisted to disk)
+const advisoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+  fileFilter: (_req, file, cb) => {
+    if (ADVISORY_ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      cb(null, true);
+    } else {
+      const err: any = new Error('Unsupported file type. Please upload JPG, PNG, WebP, PDF, TXT, or CSV files.');
+      err.status = 400;
+      cb(err);
+    }
+  },
+});
+
 // ─── Health Check ────────────────────────────────────────────────
 router.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString(), service: 'Kisan Alert API' });
@@ -38,7 +63,7 @@ router.post('/weather/irrigation', getIrrigationAdvice);
 // ─── AI Routes ───────────────────────────────────────────────────
 router.post('/ai/crop-recommendation', getCropRecommendation);
 router.post('/ai/disease-detection', upload.single('image'), detectDisease);
-router.post('/ai/advisory', getAiAdvisory);
+router.post('/ai/advisory', advisoryUpload.single('attachment'), getAiAdvisory);
 
 // ─── MEDHA 2026 Intelligence Routes ──────────────────────────────
 router.get('/crop-stages', (_req, res) => {
@@ -48,6 +73,9 @@ router.get('/market/prices', getMarketPrices);
 router.post('/ai/harvest-timing', getHarvestTiming);
 router.post('/ai/action-alternatives', getActionAlternatives);
 router.post('/ai/scenario-simulate', simulateScenario);
+
+// ─── Alerts Routes ───────────────────────────────────────────────
+router.post('/alerts/evaluate', evaluateAlerts);
 
 // ─── SMS Routes ──────────────────────────────────────────────────
 router.post('/sms/send', sendSMS);

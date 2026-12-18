@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import axios from 'axios';
 import { calculateIrrigation } from '../services/irrigationEngine';
 
-const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || '';
 const BASE_URL = 'https://api.openweathermap.org/data/2.5';
 
 // Mock weather data for when API key is not available
@@ -41,17 +40,18 @@ export const getCurrentWeather = async (req: Request, res: Response) => {
     const latitude = parseFloat(lat as string);
     const longitude = parseFloat(lon as string);
 
-    if (!OPENWEATHER_API_KEY) {
+    const openWeatherApiKey = process.env.OPENWEATHER_API_KEY || '';
+    if (!openWeatherApiKey) {
       console.warn('⚠️  No OpenWeather API key. Returning mock data.');
       return res.json(getMockWeather(latitude, longitude));
     }
 
     const [currentRes, forecastRes] = await Promise.all([
       axios.get(`${BASE_URL}/weather`, {
-        params: { lat: latitude, lon: longitude, appid: OPENWEATHER_API_KEY, units: 'metric' },
+        params: { lat: latitude, lon: longitude, appid: openWeatherApiKey, units: 'metric' },
       }),
       axios.get(`${BASE_URL}/forecast`, {
-        params: { lat: latitude, lon: longitude, appid: OPENWEATHER_API_KEY, units: 'metric' },
+        params: { lat: latitude, lon: longitude, appid: openWeatherApiKey, units: 'metric' },
       }),
     ]);
 
