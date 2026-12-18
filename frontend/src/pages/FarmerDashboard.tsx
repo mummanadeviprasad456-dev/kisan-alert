@@ -184,12 +184,14 @@ const FarmerDashboard: React.FC = () => {
   const [cropResults, setCropResults] = useState<any>(null);
   const [cropLoading, setCropLoading] = useState(false);
 
-  // Disease detection
+  // Disease detection & Pest Risk
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>('');
   const [diseaseResult, setDiseaseResult] = useState<any>(null);
   const [diseaseError, setDiseaseError] = useState<string | null>(null);
   const [diseaseLoading, setDiseaseLoading] = useState(false);
+  const [pestRisks, setPestRisks] = useState<any[]>([]);
+  const [pestLoading, setPestLoading] = useState(false);
 
   // Irrigation
   const [irrigationResult, setIrrigationResult] = useState<any>(null);
@@ -295,6 +297,36 @@ const FarmerDashboard: React.FC = () => {
       cancelled = true;
     };
   }, [cropName, sowingDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPestLoading(true);
+    const temperatures = weather?.forecast?.map((d) => ({
+      date: d.date,
+      temp_max: d.temp_max,
+      temp_min: d.temp_min,
+      humidity: d.humidity,
+    }));
+    axios
+      .post(`${API_URL}/pest-risk`, {
+        crop: cropName,
+        growthStage,
+        temperatures: temperatures || [],
+        dataWindowType: 'forecast_5day',
+      })
+      .then((res) => {
+        if (!cancelled) setPestRisks(res.data?.assessments || []);
+      })
+      .catch(() => {
+        if (!cancelled) setPestRisks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPestLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cropName, growthStage, weather]);
 
   const getCropRecommendation = async () => {
     setCropLoading(true);
@@ -940,8 +972,9 @@ const FarmerDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* ─── DISEASE DETECTION SECTION ────────────────────────── */}
+      {/* ─── DISEASE DETECTION & PEST RISK SECTION ────────────────────── */}
       {activeSection === 'disease' && (
+        <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Upload */}
           <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
@@ -1062,6 +1095,17 @@ const FarmerDashboard: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Low Confidence Prompt */}
+                  {diseaseResult.lowConfidence && (
+                    <div className="rounded-xl p-3.5 border border-amber-200 bg-amber-50 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-700" />
+                      <span>
+                        {diseaseResult.message ||
+                          'Confidence is low. Please upload a clearer, close-up, well-lit photo or an additional angle of the affected leaf.'}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Recommended Next Steps */}
                   {diseaseResult.prevention?.length > 0 && (
                     <div className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-xl p-4">
@@ -1073,6 +1117,33 @@ const FarmerDashboard: React.FC = () => {
                       </ul>
                     </div>
                   )}
+
+                  {/* Official Agricultural References */}
+                  {diseaseResult.references?.length > 0 && (
+                    <div className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-xl p-4">
+                      <h5 className="text-xs font-semibold uppercase tracking-wider text-[#245C45] mb-2">
+                        Official Agricultural References
+                      </h5>
+                      <ul className="space-y-1.5">
+                        {diseaseResult.references.map((ref: any, idx: number) => (
+                          <li key={idx} className="text-xs text-[#252B27]">
+                            <a
+                              href={ref.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#245C45] font-medium hover:underline"
+                            >
+                              {ref.name}
+                            </a>
+                            {ref.scope && <span className="text-[#788078]"> — {ref.scope}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                      {diseaseResult.referenceNote && (
+                        <p className="text-[11px] text-[#788078] mt-2">{diseaseResult.referenceNote}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )
             ) : (
@@ -1082,6 +1153,117 @@ const FarmerDashboard: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+
+        {/* Degree-Day Based Pest Risk Prediction */}
+        <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-[#E5E9E5]">
+            <div>
+              <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+                <AlertTriangle size={17} className="text-[#245C45]" /> Degree-Day Pest Risk Prediction
+              </h3>
+              <p className="text-xs text-[#788078] mt-0.5">
+                Rule-based thermal accumulation for {cropName} ({growthStage}) using available weather temperatures — not a confirmed infestation.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono bg-[#EDF3F0] text-[#245C45] px-2.5 py-1 rounded-md border border-[#245C45]/20">
+              DD = max(0, (Tmax + Tmin)/2 − Tbase)
+            </span>
+          </div>
+
+          {pestLoading ? (
+            <p className="text-xs text-[#788078]">Calculating degree-day pest risk...</p>
+          ) : pestRisks.length === 0 ? (
+            <p className="text-xs text-[#788078]">Pest risk assessment is currently unavailable.</p>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {pestRisks.map((pest) => {
+                const badgeClass =
+                  pest.riskLevel === 'High'
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : pest.riskLevel === 'Moderate'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : pest.riskLevel === 'Low'
+                        ? 'bg-[#EDF3F0] text-[#245C45] border-[#245C45]/20'
+                        : 'bg-[#F7F8F6] text-[#788078] border-[#E5E9E5]';
+                return (
+                  <div key={pest.pestId} className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-xl p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-semibold text-sm text-[#252B27]">
+                          {pest.pestName}{' '}
+                          <span className="text-xs font-normal italic text-[#788078]">({pest.scientificName})</span>
+                        </h4>
+                        <p className="text-xs text-[#788078] mt-0.5">
+                          Affected Crop: <strong className="text-[#252B27]">{pest.affectedCrop}</strong>
+                          {pest.isHostCropMatch && (
+                            <span className="ml-2 text-[11px] text-[#245C45] font-medium">• Matches Active Crop</span>
+                          )}
+                        </p>
+                      </div>
+                      <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border shrink-0 ${badgeClass}`}>
+                        {pest.riskLevel} Risk
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-white rounded-lg p-2.5 border border-[#E5E9E5]">
+                        <span className="text-[#788078] block">Degree-Days Accumulated</span>
+                        <strong className="text-[#252B27] font-mono">
+                          {pest.accumulatedDegreeDays !== null ? `${pest.accumulatedDegreeDays} °D (${pest.daysEvaluated}d)` : 'Unavailable'}
+                        </strong>
+                      </div>
+                      <div className="bg-white rounded-lg p-2.5 border border-[#E5E9E5]">
+                        <span className="text-[#788078] block">Base / Generation Target</span>
+                        <strong className="text-[#252B27] font-mono">
+                          Tb {pest.baseTempC}°C / {pest.generationDegreeDays} °D
+                        </strong>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-[#252B27]">{pest.riskExplanation}</p>
+
+                    {pest.dataLimitation && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                        {pest.dataLimitation}
+                      </div>
+                    )}
+
+                    <div>
+                      <h5 className="text-[11px] font-semibold uppercase tracking-wider text-[#245C45] mb-1">
+                        Preventive Recommendations
+                      </h5>
+                      <ul className="space-y-1">
+                        {pest.preventiveRecommendations?.map((rec: string, i: number) => (
+                          <li key={i} className="text-xs text-[#252B27]">• {rec}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#E5E9E5] space-y-1">
+                      <p className="text-[11px] text-[#788078]">
+                        <strong className="text-[#252B27]">Threshold Reference:</strong> {pest.thresholdReference}
+                      </p>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                        {pest.references?.map((ref: any, idx: number) => (
+                          <a
+                            key={idx}
+                            href={ref.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#245C45] hover:underline font-medium"
+                          >
+                            {ref.name}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
         </div>
       )}
 
@@ -1240,6 +1422,7 @@ const FarmerDashboard: React.FC = () => {
           lon={activeLocation?.lng ?? null}
           locationName={weather?.location?.name}
           crop={cropName}
+          sowingDate={sowingDate}
           growthStage={growthStage}
           acreage={acreage}
           soil={soilData}

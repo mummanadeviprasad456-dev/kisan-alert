@@ -1,6 +1,69 @@
 import { Request, Response } from 'express';
 import { getGeminiModel } from '../config/gemini';
 import { storageService } from '../services/storage';
+import { assessPestRisks, OfficialReference } from '../services/pestRiskEngine';
+
+const LOW_CONFIDENCE_THRESHOLD = (() => {
+  const parsed = Number(process.env.DISEASE_CONFIDENCE_THRESHOLD);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 100 ? parsed : 65;
+})();
+
+const getOfficialDiseaseReferences = (cropName?: string): {
+  references: OfficialReference[];
+  referenceNote: string;
+} => {
+  const crop = (cropName || '').toLowerCase();
+  const baseRefs: OfficialReference[] = [
+    {
+      name: 'ICAR-National Research Institute for Integrated Pest Management (NRIIPM)',
+      url: 'https://nriipm.res.in/',
+      verifiedPortal: true,
+      scope: 'Official ICAR IPM & crop disease portal',
+    },
+    {
+      name: 'DPPQ&S – Plant Protection & IPM Guidelines',
+      url: 'https://ppqs.gov.in/',
+      verifiedPortal: true,
+      scope: 'Ministry of Agriculture & Farmers Welfare, Govt. of India',
+    },
+    {
+      name: 'Acharya N.G. Ranga Agricultural University (ANGRAU)',
+      url: 'https://angrau.ac.in/',
+      verifiedPortal: true,
+      scope: 'Andhra Pradesh State Agricultural University',
+    },
+  ];
+
+  if (crop.includes('rice') || crop.includes('paddy')) {
+    return {
+      references: [
+        {
+          name: 'ICAR-Indian Institute of Rice Research (IIRR)',
+          url: 'https://icar-iirr.org/index.php/en/',
+          verifiedPortal: true,
+          scope: 'Official ICAR rice disease & pest portal',
+        },
+        ...baseRefs,
+      ],
+      referenceNote:
+        'Official institutional portals provided. Specific per-disease bulletin links are not individually verified; verify chemical dosages with your local KVK or State Agriculture Department.',
+    };
+  }
+
+  return {
+    references: [
+      {
+        name: 'Indian Council of Agricultural Research (ICAR)',
+        url: 'https://icar.org.in/',
+        verifiedPortal: true,
+        scope: 'Official national agricultural research portal',
+      },
+      ...baseRefs,
+    ],
+    referenceNote:
+      'Official institutional portals provided. Specific per-disease bulletin links are not individually verified; verify chemical dosages with your local KVK or State Agriculture Department.',
+  };
+};
 
 // ────────────────────────────────────────────────────────────────
 // Mock responses for when Gemini API key is not configured
@@ -278,19 +341,34 @@ Return ONLY valid JSON without extra commentary.`;
 
     const parsed = JSON.parse(jsonMatch[0]);
     const isUnclear = Boolean(parsed.unclear);
+    const normalizedConfidence = normalizeConfidence(parsed.confidence);
+    const detectedCrop = typeof parsed.crop === 'string' && parsed.crop.trim() ? parsed.crop.trim() : 'Unknown';
+    const lowConfidence =
+      !isUnclear &&
+      (normalizedConfidence === null || normalizedConfidence < LOW_CONFIDENCE_THRESHOLD);
+
+    const lowConfidenceMessage = lowConfidence
+      ? `AI confidence (${normalizedConfidence !== null ? `${normalizedConfidence}%` : 'unavailable'}) is below the ${LOW_CONFIDENCE_THRESHOLD}% threshold. Please upload a clearer, closer, well-lit photo or an additional angle of the affected leaf/plant part.`
+      : undefined;
+
+    const { references, referenceNote } = getOfficialDiseaseReferences(detectedCrop);
 
     return res.json({
       unclear: isUnclear,
-      message: typeof parsed.message === 'string' ? parsed.message : undefined,
+      lowConfidence,
+      confidenceThreshold: LOW_CONFIDENCE_THRESHOLD,
+      message: typeof parsed.message === 'string' && parsed.message.trim() ? parsed.message : lowConfidenceMessage,
       disease: typeof parsed.disease === 'string' && parsed.disease.trim() ? parsed.disease.trim() : 'Unclear',
-      confidence: normalizeConfidence(parsed.confidence),
-      crop: typeof parsed.crop === 'string' && parsed.crop.trim() ? parsed.crop.trim() : 'Unknown',
+      confidence: normalizedConfidence,
+      crop: detectedCrop,
       symptoms: toStringArray(parsed.symptoms),
       treatment: {
         organic: toStringArray(parsed.treatment?.organic),
         chemical: toStringArray(parsed.treatment?.chemical),
       },
       prevention: toStringArray(parsed.prevention),
+      references,
+      referenceNote,
       imageUrl,
     });
   } catch (error: any) {
@@ -320,6 +398,34 @@ Return ONLY valid JSON without extra commentary.`;
     return res.status(502).json({
       error: 'Failed to analyze crop image with AI service. Please try again shortly.',
     });
+  }
+};
+
+// ────────────────────────────────────────────────────────────────
+// Degree-Day Pest Risk Prediction Endpoint (R2 Requirement 1)
+// ────────────────────────────────────────────────────────────────
+export const getPestRisk = async (req: Request, res: Response) => {
+  try {
+    const { crop, growthStage, temperatures, dataWindowType } = req.body || {};
+
+    if (temperatures !== undefined && !Array.isArray(temperatures)) {
+      return res.status(400).json({ error: 'temperatures must be an array of { temp_max, temp_min } objects' });
+    }
+
+    const assessments = assessPestRisks({
+      cropName: typeof crop === 'string' ? crop : undefined,
+      growthStage: typeof growthStage === 'string' ? growthStage : undefined,
+      temperatures,
+      dataWindowType: dataWindowType === 'historical_series' ? 'historical_series' : 'forecast_5day',
+    });
+
+    return res.json({
+      assessments,
+      evaluatedAt: new Date().toISOString(),
+    });
+  } catch (error: any) {
+    console.error('Pest risk error:', error?.message || 'Unknown error');
+    return res.status(500).json({ error: 'Failed to compute pest risk assessment' });
   }
 };
 

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { getCurrentWeather, getIrrigationAdvice } from '../controllers/weatherController';
-import { getCropRecommendation, detectDisease, getAiAdvisory } from '../controllers/aiController';
+import { getCropRecommendation, detectDisease, getAiAdvisory, getPestRisk } from '../controllers/aiController';
 import { sendSMS, sendBulkAlerts } from '../controllers/smsController';
 import { getMarketPrices } from '../controllers/marketController';
 import { evaluateAlerts } from '../controllers/alertController';
@@ -66,6 +66,7 @@ router.post('/weather/irrigation', getIrrigationAdvice);
 router.post('/ai/crop-recommendation', getCropRecommendation);
 router.post('/ai/disease-detection', upload.single('image'), detectDisease);
 router.post('/ai/advisory', advisoryUpload.single('attachment'), getAiAdvisory);
+router.post('/pest-risk', getPestRisk);
 
 // ─── MEDHA 2026 Intelligence Routes ──────────────────────────────
 router.get('/crop-stages', (req, res) => {

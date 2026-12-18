@@ -1,0 +1,14 @@
+[
+  {
+    "imagePath": "images/test/rice_blast_sample_01.jpg",
+    "trueLabel": "Rice Blast",
+    "split": "test",
+    "source": "Replace with validated test-set image path; keep training images strictly separate."
+  },
+  {
+    "imagePath": "images/test/healthy_rice_sample_01.jpg",
+    "trueLabel": "Healthy",
+    "split": "test",
+    "source": "Replace with validated test-set image path; keep training images strictly separate."
+  }
+]
