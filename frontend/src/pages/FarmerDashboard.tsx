@@ -163,9 +163,13 @@ const FarmerDashboard: React.FC = () => {
     nitrogen: 80, phosphorus: 45, potassium: 50, pH: 6.5, moisture: 42,
   });
 
-  // MEDHA Farm Profile & Financial Extensions
+  // Pre-planting & Post-planting Farm State
+  const [waterAvailability, setWaterAvailability] = useState<string>('not_specified');
   const [cropName, setCropName] = useState('Rice');
+  const [sowingDate, setSowingDate] = useState<string>('');
   const [growthStage, setGrowthStage] = useState('flowering');
+  const [stageEstimate, setStageEstimate] = useState<any>(null);
+  const [stageLoading, setStageLoading] = useState(false);
   const [acreage, setAcreage] = useState(2.0);
   const [inputCosts, setInputCosts] = useState({
     seedCost: 5000,
@@ -263,6 +267,35 @@ const FarmerDashboard: React.FC = () => {
     fetchWeather(lat, lng);
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    setStageLoading(true);
+    axios
+      .get(`${API_URL}/crop-stages`, {
+        params: {
+          crop: cropName,
+          ...(sowingDate ? { sowingDate } : {}),
+        },
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const est = res.data?.estimate || null;
+        setStageEstimate(est);
+        if (est?.status === 'estimated' && est?.estimatedStage?.stageId) {
+          setGrowthStage(est.estimatedStage.stageId);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStageEstimate(null);
+      })
+      .finally(() => {
+        if (!cancelled) setStageLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cropName, sowingDate]);
+
   const getCropRecommendation = async () => {
     setCropLoading(true);
     try {
@@ -271,6 +304,7 @@ const FarmerDashboard: React.FC = () => {
         weather: weather?.current,
         location: activeLocation,
         language,
+        waterAvailability: waterAvailability === 'not_specified' ? undefined : waterAvailability,
       });
       setCropResults(res.data);
       toast.success(t('success'));
@@ -535,125 +569,23 @@ const FarmerDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* ─── CROP RECOMMENDATION & FARM PROFILE SECTION ────── */}
+      {/* ─── CROP RECOMMENDATION (BEFORE PLANTING) & GROWTH STAGE (AFTER PLANTING) ────── */}
       {activeSection === 'crop' && (
         <div className="space-y-6">
-          {/* Farm Profile Configuration Card */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#E5E9E5]">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-[#EDF3F0] text-[#245C45] flex items-center justify-center">
-                  <Layers size={18} />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-[#252B27]">Farm Profile &amp; Economic Parameters</h3>
-                  <p className="text-xs text-[#788078]">Configure your active crop, phenological growth stage, and seasonal input costs</p>
-                </div>
-              </div>
-              <span className="text-xs font-mono bg-[#EDF3F0] text-[#245C45] px-3 py-1 rounded-md border border-[#245C45]/20 font-medium">
-                Total Working Capital: ₹{inputCosts.totalInputCost.toLocaleString()}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
-              {/* Crop Selector */}
-              <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
-                  {t('crop_name')}
-                </label>
-                <select
-                  value={cropName}
-                  onChange={(e) => setCropName(e.target.value)}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
-                >
-                  <option value="Rice">Rice (Paddy)</option>
-                  <option value="Cotton">Cotton</option>
-                  <option value="Groundnut">Groundnut (Peanut)</option>
-                  <option value="Maize">Maize (Corn)</option>
-                  <option value="Wheat">Wheat</option>
-                  <option value="Tomato">Tomato</option>
-                  <option value="Soybean">Soybean</option>
-                </select>
-              </div>
-
-              {/* Growth Stage Selector */}
-              <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
-                  {t('growth_stage')}
-                </label>
-                <select
-                  value={growthStage}
-                  onChange={(e) => setGrowthStage(e.target.value)}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
-                >
-                  <option value="sowing">Sowing &amp; Nursery (Kc 0.40 - 1.05)</option>
-                  <option value="vegetative">Vegetative &amp; Canopy Growth (Kc 0.70 - 1.15)</option>
-                  <option value="flowering">Flowering &amp; Reproductive (Kc 1.05 - 1.30)</option>
-                  <option value="grain_filling">Pod / Grain Filling (Kc 0.90 - 1.10)</option>
-                  <option value="maturity">Maturity &amp; Harvest Ready (Kc 0.50 - 0.70)</option>
-                </select>
-              </div>
-
-              {/* Acreage Field */}
-              <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
-                  {t('acreage')}
-                </label>
-                <input
-                  type="number"
-                  min="0.25"
-                  max="100"
-                  step="0.25"
-                  value={acreage}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value) || 1;
-                    setAcreage(val);
-                  }}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
-                  placeholder="e.g. 2.0"
-                />
-              </div>
-            </div>
-
-            {/* Input Costs Grid */}
-            <div className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5]">
-              <span className="text-xs font-semibold text-[#788078] uppercase tracking-wider block mb-3">
-                {t('input_costs')} Breakdown (₹)
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { key: 'seedCost', label: t('seed_cost') },
-                  { key: 'fertilizerCost', label: t('fertilizer_cost') },
-                  { key: 'pesticideCost', label: t('pesticide_cost') },
-                  { key: 'otherCost', label: t('other_cost') },
-                ].map((item) => (
-                  <div key={item.key} className="bg-white rounded-lg p-2.5 border border-[#E5E9E5]">
-                    <label className="text-[11px] text-[#788078] block mb-1">{item.label}</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="500"
-                      value={(inputCosts as any)[item.key]}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value) || 0;
-                        const updated = { ...inputCosts, [item.key]: val };
-                        const total = updated.seedCost + updated.fertilizerCost + updated.pesticideCost + updated.otherCost;
-                        setInputCosts({ ...updated, totalInputCost: total });
-                      }}
-                      className="w-full bg-[#F7F8F6] border border-[#E5E9E5] rounded-md px-2.5 py-1.5 text-[#252B27] text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#245C45]"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
+          {/* 1. BEFORE PLANTING: Crop Recommendation */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Soil Input Form */}
+            {/* Soil & Pre-Planting Input Form */}
             <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-              <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
-                <Leaf size={17} className="text-[#245C45]" /> {t('soil_data')}
-              </h3>
+              <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-[#E5E9E5]">
+                <div>
+                  <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+                    <Leaf size={17} className="text-[#245C45]" /> Crop Recommendation (Before Planting)
+                  </h3>
+                  <p className="text-xs text-[#788078] mt-0.5">
+                    Uses soil nutrients, pH, moisture, water availability, weather, and location — no growth stage required.
+                  </p>
+                </div>
+              </div>
               <div className="space-y-4">
                 {[
                   { key: 'nitrogen', label: t('nitrogen'), max: 200 },
@@ -678,6 +610,38 @@ const FarmerDashboard: React.FC = () => {
                     />
                   </div>
                 ))}
+
+                <div>
+                  <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                    Water Availability (Optional)
+                  </label>
+                  <select
+                    value={waterAvailability}
+                    onChange={(e) => setWaterAvailability(e.target.value)}
+                    className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                  >
+                    <option value="not_specified">Not specified</option>
+                    <option value="Abundant (Canal / Borewell)">Abundant (Canal / Borewell)</option>
+                    <option value="Moderate (Seasonal)">Moderate (Seasonal)</option>
+                    <option value="Limited (Rainfed)">Limited (Rainfed)</option>
+                  </select>
+                </div>
+
+                <div className="bg-[#F7F8F6] rounded-lg p-3 border border-[#E5E9E5] text-xs text-[#788078] space-y-1">
+                  <p>
+                    <strong className="text-[#252B27]">Location:</strong>{' '}
+                    {activeLocation
+                      ? `${activeLocation.lat.toFixed(3)}, ${activeLocation.lng.toFixed(3)}${weather?.location?.name ? ` (${weather.location.name})` : ''}`
+                      : 'Not set (select on Weather & Map tab)'}
+                  </p>
+                  <p>
+                    <strong className="text-[#252B27]">Weather:</strong>{' '}
+                    {weather?.current
+                      ? `${weather.current.temp.toFixed(1)}°C, ${weather.current.humidity}% humidity, ${weather.current.rainfall.toFixed(1)} mm rain`
+                      : 'Unavailable'}
+                  </p>
+                </div>
+
                 <button
                   onClick={getCropRecommendation}
                   disabled={cropLoading}
@@ -726,11 +690,14 @@ const FarmerDashboard: React.FC = () => {
                         onClick={() => {
                           const baseName = rec.crop.split(' ')[0].replace(/[^a-zA-Z]/g, '');
                           setCropName(baseName);
-                          toast.success(`Active crop set to ${rec.crop}`);
+                          if (!sowingDate) {
+                            setSowingDate(new Date().toISOString().split('T')[0]);
+                          }
+                          toast.success(`Planted crop set to ${rec.crop}`);
                         }}
                         className="mt-2.5 text-xs font-medium text-[#245C45] hover:underline flex items-center gap-1"
                       >
-                        <span>Set as Active Farm Crop</span> →
+                        <span>Select &amp; Plant This Crop</span> →
                       </button>
                     </div>
                   ))}
@@ -753,6 +720,221 @@ const FarmerDashboard: React.FC = () => {
                   <p className="text-sm">Enter soil data and click to get AI recommendations</p>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* 2. AFTER PLANTING: Active Crop & Growth Stage Tracker */}
+          <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#E5E9E5]">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#EDF3F0] text-[#245C45] flex items-center justify-center">
+                  <Layers size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-[#252B27]">Active Crop &amp; Growth Stage (After Planting)</h3>
+                  <p className="text-xs text-[#788078]">
+                    Select your planted crop and sowing date to estimate its current growth stage for irrigation, harvest, and advisory guidance.
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-mono bg-[#EDF3F0] text-[#245C45] px-3 py-1 rounded-md border border-[#245C45]/20 font-medium">
+                Total Working Capital: ₹{inputCosts.totalInputCost.toLocaleString()}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-5">
+              {/* Planted Crop Selector */}
+              <div>
+                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                  Planted {t('crop_name')}
+                </label>
+                <select
+                  value={cropName}
+                  onChange={(e) => setCropName(e.target.value)}
+                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                >
+                  <option value="Rice">Rice (Paddy)</option>
+                  <option value="Cotton">Cotton</option>
+                  <option value="Groundnut">Groundnut (Peanut)</option>
+                  <option value="Maize">Maize (Corn)</option>
+                  <option value="Wheat">Wheat</option>
+                  <option value="Tomato">Tomato</option>
+                  <option value="Soybean">Soybean</option>
+                </select>
+              </div>
+
+              {/* Sowing Date */}
+              <div>
+                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                  Sowing Date
+                </label>
+                <input
+                  type="date"
+                  value={sowingDate}
+                  onChange={(e) => setSowingDate(e.target.value)}
+                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                />
+              </div>
+
+              {/* Growth Stage (Estimated or Manual) */}
+              <div>
+                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                  {t('growth_stage')} {stageEstimate?.status === 'estimated' ? '(Auto-Estimated)' : '(Manual)'}
+                </label>
+                <select
+                  value={growthStage}
+                  onChange={(e) => setGrowthStage(e.target.value)}
+                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                >
+                  {(stageEstimate?.stages || [
+                    { stageId: 'sowing', stageName: 'Sowing & Germination', cropCoefficientKc: 0.45 },
+                    { stageId: 'vegetative', stageName: 'Vegetative Growth', cropCoefficientKc: 0.8 },
+                    { stageId: 'flowering', stageName: 'Flowering & Reproductive', cropCoefficientKc: 1.15 },
+                    { stageId: 'grain_filling', stageName: 'Pod / Grain Filling', cropCoefficientKc: 0.95 },
+                    { stageId: 'maturity', stageName: 'Maturity & Harvest Ready', cropCoefficientKc: 0.55 },
+                  ]).map((st: any) => (
+                    <option key={st.stageId} value={st.stageId}>
+                      {st.stageName} (Kc {Number(st.cropCoefficientKc).toFixed(2)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Acreage Field */}
+              <div>
+                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                  {t('acreage')}
+                </label>
+                <input
+                  type="number"
+                  min="0.25"
+                  max="100"
+                  step="0.25"
+                  value={acreage}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value) || 1;
+                    setAcreage(val);
+                  }}
+                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                  placeholder="e.g. 2.0"
+                />
+              </div>
+            </div>
+
+            {/* Stage Estimation Summary & Limitation Notice */}
+            {stageEstimate?.limitationNote && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                <span>{stageEstimate.limitationNote}</span>
+              </div>
+            )}
+
+            {!stageLoading && stageEstimate && (
+              <div className="mb-5 bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#252B27]">
+                    {stageEstimate.status === 'estimated' && stageEstimate.estimatedStage
+                      ? `Day ${stageEstimate.daysAfterSowing} after sowing • Estimated Stage: ${stageEstimate.estimatedStage.stageName}`
+                      : stageEstimate.status === 'planned'
+                        ? `Planned sowing date (${stageEstimate.sowingDate}) is in the future — not planted yet.`
+                        : 'Enter a sowing date above to automatically estimate the current growth stage.'}
+                  </span>
+                  <span className="text-[#788078]">
+                    Typical cycle: {stageEstimate.totalCycleDays} days
+                  </span>
+                </div>
+
+                {stageEstimate.estimatedStage && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="bg-white rounded-lg p-3 border border-[#E5E9E5]">
+                      <span className="text-[#788078] block mb-0.5">Irrigation Guidance</span>
+                      <strong className="text-[#245C45] uppercase">
+                        Priority: {stageEstimate.estimatedStage.irrigationPriority}
+                      </strong>
+                      <span className="text-[#788078] ml-2">
+                        (Kc {stageEstimate.estimatedStage.cropCoefficientKc.toFixed(2)})
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-lg p-3 border border-[#E5E9E5] md:col-span-2">
+                      <span className="text-[#788078] block mb-0.5">Stage &amp; Harvest Relevance</span>
+                      <span className="text-[#252B27]">{stageEstimate.estimatedStage.harvestRelevance}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stage Timeline */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {stageEstimate.stages?.map((st: any) => {
+                    const isCurrent = st.stageId === growthStage;
+                    return (
+                      <div
+                        key={st.stageId}
+                        className={`rounded-lg p-2.5 border text-[11px] ${
+                          isCurrent
+                            ? 'bg-[#EDF3F0] border-[#245C45]/40 text-[#245C45]'
+                            : 'bg-white border-[#E5E9E5] text-[#788078]'
+                        }`}
+                      >
+                        <div className="font-semibold truncate">{st.stageName}</div>
+                        <div className="mt-0.5 font-mono">Days {st.startDay}–{st.endDay}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-1 text-xs">
+                  <button
+                    onClick={() => navigate('/dashboard/irrigation')}
+                    className="text-[#245C45] font-medium hover:underline"
+                  >
+                    View Stage Irrigation Plan →
+                  </button>
+                  <button
+                    onClick={() => navigate('/dashboard/market')}
+                    className="text-[#245C45] font-medium hover:underline"
+                  >
+                    View Harvest Timing &amp; Markets →
+                  </button>
+                  <button
+                    onClick={() => navigate('/dashboard/disease')}
+                    className="text-[#245C45] font-medium hover:underline"
+                  >
+                    Scan Crop for Disease →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Input Costs Grid */}
+            <div className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5]">
+              <span className="text-xs font-semibold text-[#788078] uppercase tracking-wider block mb-3">
+                {t('input_costs')} Breakdown (₹)
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { key: 'seedCost', label: t('seed_cost') },
+                  { key: 'fertilizerCost', label: t('fertilizer_cost') },
+                  { key: 'pesticideCost', label: t('pesticide_cost') },
+                  { key: 'otherCost', label: t('other_cost') },
+                ].map((item) => (
+                  <div key={item.key} className="bg-white rounded-lg p-2.5 border border-[#E5E9E5]">
+                    <label className="text-[11px] text-[#788078] block mb-1">{item.label}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={(inputCosts as any)[item.key]}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        const updated = { ...inputCosts, [item.key]: val };
+                        const total = updated.seedCost + updated.fertilizerCost + updated.pesticideCost + updated.otherCost;
+                        setInputCosts({ ...updated, totalInputCost: total });
+                      }}
+                      className="w-full bg-[#F7F8F6] border border-[#E5E9E5] rounded-md px-2.5 py-1.5 text-[#252B27] text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#245C45]"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

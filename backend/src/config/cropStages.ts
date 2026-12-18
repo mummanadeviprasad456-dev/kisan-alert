@@ -367,3 +367,120 @@ export const getAvailableStages = () => [
   { id: 'grain_filling', name: 'Pod / Grain Filling' },
   { id: 'maturity', name: 'Maturity & Harvest Ready' },
 ];
+
+export interface StageTimelineEntry extends StageConfig {
+  startDay: number;
+  endDay: number;
+}
+
+export interface SowingStageEstimate {
+  cropId: string;
+  cropName: string;
+  isCropSpecific: boolean;
+  limitationNote: string | null;
+  sowingDate: string | null;
+  status: 'estimated' | 'planned' | 'not_planted';
+  daysAfterSowing: number | null;
+  totalCycleDays: number;
+  isPostMaturity: boolean;
+  estimatedStage: StageConfig | null;
+  stages: StageTimelineEntry[];
+}
+
+const STAGE_ORDER: StageConfig['stageId'][] = [
+  'sowing',
+  'vegetative',
+  'flowering',
+  'grain_filling',
+  'maturity',
+];
+
+/**
+ * Estimates current growth stage from a planted crop and sowing date (YYYY-MM-DD)
+ * using verified crop-stage durations in CROP_STAGE_REGISTRY.
+ * Explicitly flags when crop-specific stage durations are unavailable.
+ */
+export const estimateGrowthStageFromSowingDate = (
+  cropName?: string,
+  sowingDate?: string,
+  referenceDate: Date = new Date()
+): SowingStageEstimate => {
+  const cropConfig = getCropConfig(cropName);
+  const isCropSpecific = cropConfig.cropId !== 'generic';
+  const limitationNote = isCropSpecific
+    ? null
+    : `Crop-specific growth-stage durations are not yet configured for ${cropConfig.cropName}; showing generic stage durations.`;
+
+  let cursorDay = 0;
+  const stages: StageTimelineEntry[] = STAGE_ORDER.map((id) => {
+    const cfg = cropConfig.stages[id];
+    const entry: StageTimelineEntry = {
+      ...cfg,
+      startDay: cursorDay,
+      endDay: cursorDay + cfg.typicalDurationDays,
+    };
+    cursorDay = entry.endDay;
+    return entry;
+  });
+
+  const totalCycleDays = cursorDay;
+
+  if (!sowingDate || !/^\d{4}-\d{2}-\d{2}$/.test(sowingDate.trim())) {
+    return {
+      cropId: cropConfig.cropId,
+      cropName: cropConfig.cropName,
+      isCropSpecific,
+      limitationNote,
+      sowingDate: null,
+      status: 'not_planted',
+      daysAfterSowing: null,
+      totalCycleDays,
+      isPostMaturity: false,
+      estimatedStage: null,
+      stages,
+    };
+  }
+
+  const [y, m, d] = sowingDate.trim().split('-').map(Number);
+  const sowUtc = Date.UTC(y, m - 1, d);
+  const refUtc = Date.UTC(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const daysAfterSowing = Math.floor((refUtc - sowUtc) / 86400000);
+
+  if (daysAfterSowing < 0) {
+    return {
+      cropId: cropConfig.cropId,
+      cropName: cropConfig.cropName,
+      isCropSpecific,
+      limitationNote,
+      sowingDate: sowingDate.trim(),
+      status: 'planned',
+      daysAfterSowing,
+      totalCycleDays,
+      isPostMaturity: false,
+      estimatedStage: null,
+      stages,
+    };
+  }
+
+  const matched =
+    stages.find((s) => daysAfterSowing >= s.startDay && daysAfterSowing < s.endDay) ||
+    stages[stages.length - 1];
+
+  return {
+    cropId: cropConfig.cropId,
+    cropName: cropConfig.cropName,
+    isCropSpecific,
+    limitationNote,
+    sowingDate: sowingDate.trim(),
+    status: 'estimated',
+    daysAfterSowing,
+    totalCycleDays,
+    isPostMaturity: daysAfterSowing >= totalCycleDays,
+    estimatedStage: matched,
+    stages,
+  };
+};

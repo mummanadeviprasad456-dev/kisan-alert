@@ -98,7 +98,7 @@ const getMockDiseaseDetection = () => ({
 // ────────────────────────────────────────────────────────────────
 export const getCropRecommendation = async (req: Request, res: Response) => {
   try {
-    const { soil, weather, location, language } = req.body;
+    const { soil, weather, location, language, waterAvailability } = req.body;
 
     if (!soil) {
       return res.status(400).json({ error: 'Soil data is required' });
@@ -115,7 +115,7 @@ export const getCropRecommendation = async (req: Request, res: Response) => {
     const langMap: Record<string, string> = { en: 'English', te: 'Telugu', hi: 'Hindi' };
     const responseLang = langMap[language] || 'English';
 
-    const prompt = `You are an expert agricultural scientist in India. Analyze the following data and provide crop recommendations.
+    const prompt = `You are an expert agricultural scientist in India. Analyze the following pre-planting farm data and provide crop recommendations before the farmer plants a crop.
 
 SOIL DATA:
 - Nitrogen (N): ${soil.nitrogen || 'unknown'} kg/ha
@@ -123,6 +123,7 @@ SOIL DATA:
 - Potassium (K): ${soil.potassium || 'unknown'} kg/ha
 - pH Level: ${soil.pH || 'unknown'}
 - Soil Moisture: ${soil.moisture || 'unknown'}%
+- Water Availability: ${waterAvailability || 'not specified'}
 
 WEATHER DATA:
 - Temperature: ${weather?.temp || 'unknown'}°C

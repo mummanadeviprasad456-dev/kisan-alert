@@ -10,7 +10,7 @@ import {
   getActionAlternatives,
   simulateScenario,
 } from '../controllers/medhaController';
-import { getAvailableStages } from '../config/cropStages';
+import { getAvailableStages, estimateGrowthStageFromSowingDate } from '../config/cropStages';
 
 const router = Router();
 
@@ -68,7 +68,18 @@ router.post('/ai/disease-detection', upload.single('image'), detectDisease);
 router.post('/ai/advisory', advisoryUpload.single('attachment'), getAiAdvisory);
 
 // ─── MEDHA 2026 Intelligence Routes ──────────────────────────────
-router.get('/crop-stages', (_req, res) => {
+router.get('/crop-stages', (req, res) => {
+  const crop = typeof req.query.crop === 'string' ? req.query.crop : undefined;
+  const sowingDate = typeof req.query.sowingDate === 'string' ? req.query.sowingDate : undefined;
+
+  if (crop || sowingDate) {
+    const estimate = estimateGrowthStageFromSowingDate(crop, sowingDate);
+    return res.json({
+      stages: getAvailableStages(),
+      estimate,
+    });
+  }
+
   res.json({ stages: getAvailableStages() });
 });
 router.get('/market/prices', getMarketPrices);
