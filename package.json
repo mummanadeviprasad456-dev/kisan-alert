@@ -11,10 +11,15 @@
     "build": "cd frontend && npm run build",
     "build:backend": "cd backend && npm run build",
     "build:frontend": "cd frontend && npm run build",
+    "start": "node start.mjs",
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
-    "install:all": "npm install"
+    "install:all": "npm install",
+    "test": "node backend/scripts/runAllTests.mjs",
+    "test:coverage": "npx c8 --all --check-coverage --statements 60 --branches 60 --functions 60 --lines 60 --include=\"backend/dist/**/*.js\" --exclude=\"backend/dist/index.js\" --exclude=\"backend/dist/config/firebase.js\" --exclude=\"backend/dist/config/gemini.js\" --reporter=text --reporter=html --reports-dir=backend/coverage node backend/scripts/runAllTests.mjs",
+    "test:perf": "node backend/scripts/perfNfr1.mjs",
+    "test:e2e": "node backend/scripts/testNfr3E2E.mjs"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

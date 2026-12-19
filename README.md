@@ -119,83 +119,97 @@ kisan-alert/
 ## 🚀 Quick Start Guide
 
 ### Prerequisites
-- **Node.js**: v18.x or higher
+- **Node.js**: v18.x or higher (v24+ recommended)
 - **npm**: v9.x or higher
 - **Git** installed on your local machine
 
-### 1. Clone the Repository
+### One-Command Installation & Startup (Windows / macOS / Linux)
 
 ```bash
 git clone https://github.com/mummanadeviprasad456-dev/kisan-alert.git
 cd kisan-alert
+npm start
 ```
 
-### 2. Install Dependencies
+What `npm start` (`start.mjs`) does automatically:
+1. Verifies Node.js 18+ and installs workspace dependencies if `node_modules` is missing.
+2. Bootstraps `backend/.env` and `frontend/.env` from `.env.example` if they do not exist yet.
+3. Launches the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`) concurrently.
+4. Polls `http://localhost:5000/api/health` and `http://localhost:5173` until both are ready, or reports startup failures clearly.
 
+> 💡 **Demo Mode Available**: If Firebase credentials are not configured, click any demo login button on `/login` (**Farmer**, **Expert**, or **Admin**) to explore the app immediately with local demo data.
+
+### Environment Variables
+
+#### Backend (`backend/.env` — template in `backend/.env.example`)
+| Variable | Required | Description |
+|---|---|---|
+| `PORT` | No (default `5000`) | Express server port |
+| `NODE_ENV` | No | `development`, `test`, or `production` |
+| `ENABLE_LOCAL_ALERTS` | No | Enables local website-only alert generation (`true` for localhost) |
+| `FIREBASE_PROJECT_ID` | For live Auth/DB | Firebase project ID |
+| `FIREBASE_CLIENT_EMAIL` | For live Auth/DB | Firebase service account email |
+| `FIREBASE_PRIVATE_KEY` | For live Auth/DB | Firebase service account private key (escaped `\n`) |
+| `GEMINI_API_KEY` | For Gemini AI | Google Gemini API key (crop rec, disease detection, advisory) |
+| `OPENWEATHER_API_KEY` | For live weather | OpenWeatherMap API key |
+| `SARVAM_API_KEY` | For Sarvam voice | Sarvam AI API key (STT, chat, TTS) |
+| `AGMARKNET_API_KEY` | Optional | data.gov.in Agmarknet key (falls back to labeled `DEMO DATA` if unset) |
+| `CRON_SECRET` | Optional | Shared secret for `POST /api/alerts/process` |
+| `DISEASE_CONFIDENCE_THRESHOLD` | No (default `85`) | Minimum leaf disease confidence percentage |
+| `FRONTEND_URL` | No | Allowed CORS origin (`http://localhost:5173`) |
+
+#### Frontend (`frontend/.env` — template in `frontend/.env.example`)
+| Variable | Required | Description |
+|---|---|---|
+| `VITE_API_URL` | No (default `/api` / `http://localhost:5000/api`) | Backend API base URL |
+| `VITE_FIREBASE_API_KEY` ... `VITE_FIREBASE_APP_ID` | For live Auth | Firebase Web App configuration |
+| `VITE_GOOGLE_MAPS_API_KEY` | Optional | Google Maps key if enabled |
+| `VITE_VAPID_PUBLIC_KEY` | Optional | Web Push VAPID public key (external push disabled in website-only mode) |
+
+### Firebase Setup Requirements
+1. Create a Firebase project and enable **Authentication** (Email/Password) and **Cloud Firestore**.
+2. Deploy security rules from `firestore.rules` (enforces per-farmer ownership, admin-only `audit_logs` read, and client write denial on `audit_logs`).
+3. Add Web App credentials to `frontend/.env` and Service Account credentials to `backend/.env`.
+
+### Application URLs
+- **Frontend App**: `http://localhost:5173`
+- **Backend Health Check**: `http://localhost:5000/api/health`
+
+---
+
+## 🧪 Automated Testing, Coverage & Performance
+
+Build both workspaces before running backend scripts:
 ```bash
-# Install root script dependencies
-npm install
-
-# Install both backend and frontend dependencies simultaneously
-npm run install:all
+npm run build:backend
+npm run build:frontend
 ```
 
-### 3. Configure Environment Variables
+- **Run Complete Regression Suite (one command):**
+  ```bash
+  npm test
+  ```
+- **Run Suite with Coverage Report (`c8`):**
+  ```bash
+  npm run test:coverage
+  ```
+  - Coverage HTML report location: `backend/coverage/index.html`
+- **Run 1,000-Farmer Performance Benchmark (NFR 1):**
+  ```bash
+  npm run test:perf
+  ```
+- **Run Farmer End-to-End Integration Test (NFR 3):**
+  ```bash
+  npm run test:e2e
+  ```
 
-#### Backend Configuration
-Copy `.env.example` to `.env` inside the `backend` directory:
+---
 
-```bash
-cd backend
-cp .env.example .env
-```
-
-Update `backend/.env` with your API keys:
-```env
-PORT=5000
-GEMINI_API_KEY=your_gemini_api_key
-OPENWEATHER_API_KEY=your_openweather_api_key
-FIREBASE_PROJECT_ID=your_firebase_project_id
-FIREBASE_CLIENT_EMAIL=your_service_account_email
-FIREBASE_PRIVATE_KEY="your_service_account_private_key"
-TWILIO_ACCOUNT_SID=your_twilio_sid         # Optional - mocked if absent
-TWILIO_AUTH_TOKEN=your_twilio_token        # Optional
-TWILIO_PHONE_NUMBER=your_twilio_phone      # Optional
-```
-
-#### Frontend Configuration
-Copy `.env.example` to `.env` inside the `frontend` directory:
-
-```bash
-cd ../frontend
-cp .env.example .env
-```
-
-Update `frontend/.env` with your Firebase web app config:
-```env
-VITE_FIREBASE_API_KEY=your_firebase_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_messaging_id
-VITE_FIREBASE_APP_ID=your_app_id
-VITE_BACKEND_URL=http://localhost:5000
-```
-
-### 4. Run Development Server
-
-From the project root directory:
-
-```bash
-# Concurrently launch both backend and frontend servers
-npm run dev
-```
-
-Alternatively, run services independently:
-- **Backend API**: `npm run dev:backend` (runs on `http://localhost:5000`)
-- **Frontend App**: `npm run dev:frontend` (runs on `http://localhost:5173`)
-
-> 💡 **Demo Mode Available**: If Firebase credentials are not yet configured, click any demo login button on the sign-in page (**Farmer**, **Expert**, or **Admin**) to test the application immediately with realistic mock data!
+## 🛠️ Troubleshooting
+- **Port `5000` or `5173` already in use:** Stop existing Node/Vite processes on those ports before running `npm start`.
+- **Missing `.env` files on clean clone:** `npm start` automatically copies `backend/.env.example` and `frontend/.env.example` to `.env`.
+- **401 errors in Demo Mode:** Protected live API endpoints require Firebase Auth; use Demo Mode buttons on `/login` for offline/demo exploration without Firebase credentials.
+- **Mandi prices show `DEMO DATA`:** Set `AGMARKNET_API_KEY` in `backend/.env` for live Agmarknet records.
 
 ---
 

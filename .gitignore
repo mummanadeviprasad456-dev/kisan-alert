@@ -33,3 +33,7 @@ serviceAccountKey.json
 # Uploads
 backend/uploads/
 
+# Test coverage
+backend/coverage/
+coverage/
+
