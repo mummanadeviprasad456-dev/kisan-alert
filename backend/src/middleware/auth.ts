@@ -49,7 +49,8 @@ export const verifyFirebaseAuth = async (
       role: typeof decoded.role === 'string' ? decoded.role : undefined,
     };
     return next();
-  } catch {
+  } catch (err: any) {
+    console.warn('Firebase token verification failed:', err?.code || err?.message || 'unknown');
     return res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
 };
@@ -114,7 +115,8 @@ export const verifyCronOrAdmin = async (
       return res.status(403).json({ error: 'Forbidden: admin role required to trigger scheduler.' });
     }
     return next();
-  } catch {
+  } catch (err: any) {
+    console.warn('Firebase token verification failed:', err?.code || err?.message || 'unknown');
     return res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
 };

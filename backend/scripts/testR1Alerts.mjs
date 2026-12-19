@@ -546,15 +546,16 @@ try {
     body: JSON.stringify({ soil: { moisture: 20 }, weather: rainWeather, deliverExternal: true }),
   }).then((r) => r.json());
   assert.equal(evalOptIn.smsConfigured, true);
-  assert.ok(twilioCalls > 0, 'Expected mocked Twilio calls for warning/critical alerts');
+  assert.equal(twilioCalls, 0, 'Website-only mode must not send SMS for farmer alerts');
   const callsAfterFirst = twilioCalls;
-  // Info-level crop_activity alert must NOT trigger SMS
   const infoActivity = evalOptIn.evaluated.find((a) => a.category === 'crop_activity');
   assert.equal(infoActivity.severity, 'info');
-  assert.equal(infoActivity.deliveryStatus.sms, 'pending');
-  // Warning/critical weather alert must show sent
+  assert.equal(infoActivity.deliveryStatus.inApp, 'delivered');
+  assert.notEqual(infoActivity.deliveryStatus.sms, 'sent');
   const heatAlert = evalOptIn.evaluated.find((a) => a.id.includes('weather-heat'));
-  assert.equal(heatAlert.deliveryStatus.sms, 'sent');
+  assert.equal(heatAlert.deliveryStatus.inApp, 'delivered');
+  assert.equal(heatAlert.deliveryStatus.sms, 'unavailable');
+  assert.equal(heatAlert.deliveryStatus.push, 'unavailable');
 
   // Re-evaluating same alerts (even after opt-in or omitted deliverExternal) must deduplicate and NOT send retroactive/duplicate SMS
   const evalDupSms = await fetch(`${base}/api/farmer/alerts/evaluate`, {
@@ -627,7 +628,8 @@ try {
     body: JSON.stringify({ farmId: 'farm_fail_sms', soil: { moisture: 20 }, weather: rainWeather, deliverExternal: true }),
   }).then((r) => r.json());
   const failedHeat = evalFailSms.evaluated.find((a) => a.id.includes('weather-heat'));
-  assert.equal(failedHeat.deliveryStatus.sms, 'failed');
+  assert.equal(failedHeat.deliveryStatus.sms, 'unavailable');
+  assert.equal(twilioCalls, 0, 'Website-only mode must not invoke Twilio even when opted in');
 
   // Multilingual alert localization tests (English, Telugu, Hindi + legacy Firestore alerts + SMS language)
   twilioShouldFail = false;
@@ -780,11 +782,11 @@ try {
       deliverExternal: true,
     }),
   }).then((r) => r.json());
-  assert.ok(twilioCalls > callsBeforeTe, 'Expected Telugu SMS attempt');
-  const teSentAlert = evalTeSms.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
-  assert.ok(teSentAlert, 'Expected eligible alert with sms=sent');
-  assert.ok(/[\u0C00-\u0C7F]/.test(teSentAlert.title), 'Expected Telugu script in SMS alert title');
-  assert.ok(/[\u0C00-\u0C7F]/.test(teSentAlert.message), 'Expected Telugu script in SMS alert message');
+  assert.equal(twilioCalls, callsBeforeTe, 'Website-only mode must not send Telugu SMS');
+  const teAlert = evalTeSms.evaluated.find((a) => a.deliveryStatus?.inApp === 'delivered');
+  assert.ok(teAlert, 'Expected in-app Telugu alert');
+  assert.ok(/[\u0C00-\u0C7F]/.test(teAlert.title), 'Expected Telugu script in alert title');
+  assert.ok(/[\u0C00-\u0C7F]/.test(teAlert.message), 'Expected Telugu script in alert message');
 
   const callsBeforeHi = twilioCalls;
   await fetch(`${base}/api/farmer/profile`, {
@@ -814,11 +816,11 @@ try {
       deliverExternal: true,
     }),
   }).then((r) => r.json());
-  assert.ok(twilioCalls > callsBeforeHi, 'Expected Hindi SMS attempt');
-  const hiSentAlert = evalHiSms.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
-  assert.ok(hiSentAlert, 'Expected eligible Hindi alert with sms=sent');
-  assert.ok(/[\u0900-\u097F]/.test(hiSentAlert.title), 'Expected Hindi script in SMS alert title');
-  assert.ok(/[\u0900-\u097F]/.test(hiSentAlert.message), 'Expected Hindi script in SMS alert message');
+  assert.equal(twilioCalls, callsBeforeHi, 'Website-only mode must not send Hindi SMS');
+  const hiAlert = evalHiSms.evaluated.find((a) => a.deliveryStatus?.inApp === 'delivered');
+  assert.ok(hiAlert, 'Expected in-app Hindi alert');
+  assert.ok(/[\u0900-\u097F]/.test(hiAlert.title), 'Expected Hindi script in alert title');
+  assert.ok(/[\u0900-\u097F]/.test(hiAlert.message), 'Expected Hindi script in alert message');
 
   // ─── Phase 8: Comprehensive FCM Push Notification Tests ───
   // 1 & 2. Reject unauthenticated & invalid token; accept valid authenticated registration
@@ -922,9 +924,11 @@ try {
       deliverExternal: true,
     }),
   }).then((r) => r.json());
-  const fcmSentAlert = evalFcmOnly.evaluated.find((a) => a.deliveryStatus?.push === 'sent');
-  assert.ok(fcmSentAlert, 'Expected FCM sent independently when SMS opt-in is false');
-  assert.equal(fcmSentAlert.deliveryStatus.sms, 'unavailable');
+  const fcmBlockedAlert = evalFcmOnly.evaluated.find((a) => a.deliveryStatus?.inApp === 'delivered');
+  assert.ok(fcmBlockedAlert, 'Expected in-app alert in website-only mode');
+  assert.equal(fcmBlockedAlert.deliveryStatus.push, 'unavailable');
+  assert.equal(fcmBlockedAlert.deliveryStatus.sms, 'unavailable');
+  assert.equal(fcmSendCount, 0, 'Website-only mode must not send FCM push');
 
   const fcmCountBeforeDup = fcmSendCount;
   await fetch(`${base}/api/farmer/alerts/evaluate`, {
@@ -971,10 +975,12 @@ try {
       deliverExternal: true,
     }),
   }).then((r) => r.json());
-  assert.ok(twilioCalls > callsBeforeFcmFail, 'SMS must still be sent when FCM fails');
-  const fcmFailAlert = evalFcmFail.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
-  assert.ok(fcmFailAlert);
-  assert.equal(fcmFailAlert.deliveryStatus.push, 'failed');
+  assert.equal(twilioCalls, callsBeforeFcmFail, 'Website-only mode must not send SMS');
+  assert.equal(fcmSendCount, 0, 'Website-only mode must not send FCM');
+  const websiteOnlyAlert = evalFcmFail.evaluated.find((a) => a.deliveryStatus?.inApp === 'delivered');
+  assert.ok(websiteOnlyAlert);
+  assert.equal(websiteOnlyAlert.deliveryStatus.push, 'unavailable');
+  assert.equal(websiteOnlyAlert.deliveryStatus.sms, 'unavailable');
 
   // 4. Push disabled means no FCM delivery
   fcmShouldThrow = false;

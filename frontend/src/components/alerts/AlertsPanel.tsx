@@ -434,8 +434,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             // Profile sync is best-effort; alert evaluation/persistence below is authoritative
           });
 
-        // Evaluate & persist alerts through the authenticated backend API
-        const currentSms = smsPrefsRef.current;
+        // Evaluate & persist website-only alerts through the authenticated backend API
         const evalRes = await axios.post(
           `${API_URL}/farmer/alerts/evaluate`,
           {
@@ -449,7 +448,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             soil,
             weather,
             language,
-            deliverExternal: Boolean(currentSms.smsOptIn && isValidE164Client(currentSms.smsPhone)),
+            deliverExternal: false,
           },
           authHeaders
         );

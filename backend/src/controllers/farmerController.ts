@@ -326,32 +326,14 @@ export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, 
         continue; // Idempotent: do not duplicate alerts or re-deliver
       }
 
-      if (deliverExternal !== false && (alert.severity === 'critical' || alert.severity === 'warning')) {
-        if (farmData?.pushOptIn !== false) {
-          try {
-            const pushRes = await deliverPushToFarmer(uid, alert.title, alert.message, alert.alertId, {
-              severity: alert.severity,
-              category: alert.category,
-            });
-            alert.deliveryStatus.push = pushRes.status;
-          } catch {
-            alert.deliveryStatus.push = 'failed';
-          }
-        } else {
-          alert.deliveryStatus.push = 'unavailable';
-        }
-
-        if (farmData?.smsOptIn === true && isValidE164Phone(farmData?.phone)) {
-          try {
-            const smsRes = await deliverSmsNotification(farmData.phone, alert.title, alert.message);
-            alert.deliveryStatus.sms = smsRes.status;
-          } catch {
-            alert.deliveryStatus.sms = 'failed';
-          }
-        } else {
-          alert.deliveryStatus.sms = 'unavailable';
-        }
-      }
+      // Website-only alert delivery: keep in-app Firestore alerts active while
+      // disabling external FCM push and Twilio SMS delivery (preserve configs/tokens).
+      alert.deliveryStatus.inApp = 'delivered';
+      alert.deliveryStatus.push = 'unavailable';
+      alert.deliveryStatus.sms = 'unavailable';
+      void deliverExternal;
+      void deliverPushToFarmer;
+      void deliverSmsNotification;
 
       await alertsCol.doc(alert.alertId).set(alert);
       createdAlerts.push(alert);
@@ -639,30 +621,10 @@ export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Re
 
         for (const alert of evaluated) {
           if (existingIds.has(alert.alertId)) continue;
-          if (alert.severity === 'critical' || alert.severity === 'warning') {
-            if ((farm as any).pushOptIn !== false) {
-              try {
-                const pushRes = await deliverPushToFarmer(
-                  farm.farmerId,
-                  alert.title,
-                  alert.message,
-                  alert.alertId,
-                  { severity: alert.severity, category: alert.category }
-                );
-                alert.deliveryStatus.push = pushRes.status;
-              } catch {
-                alert.deliveryStatus.push = 'failed';
-              }
-            } else {
-              alert.deliveryStatus.push = 'unavailable';
-            }
-            if (farm.smsOptIn && farm.phone) {
-              const smsRes = await deliverSmsNotification(farm.phone, alert.title, alert.message);
-              alert.deliveryStatus.sms = smsRes.status;
-            } else {
-              alert.deliveryStatus.sms = 'unavailable';
-            }
-          }
+          // Website-only alert delivery: disable external FCM push and Twilio SMS
+          alert.deliveryStatus.inApp = 'delivered';
+          alert.deliveryStatus.push = 'unavailable';
+          alert.deliveryStatus.sms = 'unavailable';
           await alertsCol.doc(alert.alertId).set(alert);
           alertsCreated += 1;
         }
