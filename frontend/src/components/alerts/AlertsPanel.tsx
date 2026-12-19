@@ -4,10 +4,26 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import app from '../../firebase/config';
-import { getMessaging, getToken, isSupported as isMessagingSupported } from 'firebase/messaging';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  collectFcmDiagnostics,
+  disableFcmPush,
+  enableFcmPush,
+  subscribeForegroundFcm,
+  type FcmDiagnostics,
+} from '../../services/fcmService';
+import {
+  ALERT_CATEGORY_LABELS,
+  ALERT_SEVERITY_LABELS,
+  ALERT_UI_STRINGS,
+  formatAlertTimestamp,
+  localizeAlertItemForDisplay,
+  normalizeUiAlertLang,
+  translateUiCrop,
+  translateUiStage,
+  type SupportedAlertLang,
+} from '../../locales/alertTranslations';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -46,6 +62,17 @@ export interface AlertItem {
     push?: string;
     sms?: string;
   };
+  localized?: Record<
+    SupportedAlertLang,
+    {
+      title: string;
+      message: string;
+      recommendedAction: string;
+      affectedCrop: string;
+      affectedLocation: string;
+      source: string;
+    }
+  >;
 }
 
 const isValidE164Client = (phone: string): boolean => /^\+[1-9]\d{7,14}$/.test(phone.trim());
@@ -55,15 +82,40 @@ export const getSmsFooterStatusText = (params: {
   isSignedIn: boolean;
   smsOptIn: boolean;
   alerts: AlertItem[];
+  lang?: SupportedAlertLang;
 }): string => {
   const { smsConfigured, isSignedIn, smsOptIn, alerts } = params;
-  if (!smsConfigured) return 'Unavailable (Twilio credentials not set)';
-  if (!isSignedIn) return 'Sign in and opt in to receive SMS';
-  if (!smsOptIn) return 'Configured on server (opt-in disabled)';
+  const lang = normalizeUiAlertLang(params.lang);
+
+  if (!smsConfigured) {
+    return lang === 'te'
+      ? 'అందుబాటులో లేదు (Twilio సెట్టింగ్‌లు లేవు)'
+      : lang === 'hi'
+        ? 'उपलब्ध नहीं (Twilio क्रेडेंशियल सेट नहीं हैं)'
+        : 'Unavailable (Twilio credentials not set)';
+  }
+  if (!isSignedIn) {
+    return lang === 'te'
+      ? 'SMS పొందడానికి సైన్ ఇన్ చేసి అనుమతి ఇవ్వండి'
+      : lang === 'hi'
+        ? 'SMS प्राप्त करने के लिए साइन इन करें और सहमति दें'
+        : 'Sign in and opt in to receive SMS';
+  }
+  if (!smsOptIn) {
+    return lang === 'te'
+      ? 'సర్వర్‌లో సిద్ధంగా ఉంది (అనుమతి ఆఫ్‌లో ఉంది)'
+      : lang === 'hi'
+        ? 'सर्वर पर कॉन्फ़िगर है (सहमति बंद है)'
+        : 'Configured on server (opt-in disabled)';
+  }
 
   const eligible = alerts.filter((a) => a.severity === 'critical' || a.severity === 'warning');
   if (eligible.length === 0) {
-    return 'Configured & opted in (no Warning/Critical alerts yet)';
+    return lang === 'te'
+      ? 'సిద్ధంగా ఉంది & అనుమతి ఇచ్చారు (ఇంకా Warning/Critical హెచ్చరికలు లేవు)'
+      : lang === 'hi'
+        ? 'कॉन्फ़िगर और सहमत (अभी कोई Warning/Critical अलर्ट नहीं)'
+        : 'Configured & opted in (no Warning/Critical alerts yet)';
   }
 
   const statuses = eligible.map((a) => a.deliveryStatus?.sms).filter(Boolean) as string[];
@@ -73,21 +125,45 @@ export const getSmsFooterStatusText = (params: {
   const pendingCount = statuses.filter((s) => s === 'pending').length;
 
   if (sentCount > 0 && failedCount > 0) {
-    return `SMS sent (${sentCount}), failed (${failedCount}) for eligible alerts`;
+    return lang === 'te'
+      ? `${sentCount} హెచ్చరికలకు SMS పంపబడింది, ${failedCount} విఫలమైంది`
+      : lang === 'hi'
+        ? `${sentCount} अलर्ट के लिए SMS भेजा गया, ${failedCount} विफल`
+        : `SMS sent (${sentCount}), failed (${failedCount}) for eligible alerts`;
   }
   if (sentCount > 0) {
-    return `SMS sent for ${sentCount} eligible alert(s)`;
+    return lang === 'te'
+      ? `${sentCount} అర్హత గల హెచ్చరిక(ల)కు SMS పంపబడింది`
+      : lang === 'hi'
+        ? `${sentCount} योग्य अलर्ट के लिए SMS भेजा गया`
+        : `SMS sent for ${sentCount} eligible alert(s)`;
   }
   if (failedCount > 0) {
-    return `SMS delivery failed for ${failedCount} eligible alert(s)`;
+    return lang === 'te'
+      ? `${failedCount} అర్హత గల హెచ్చరిక(ల)కు SMS పంపడం విఫలమైంది`
+      : lang === 'hi'
+        ? `${failedCount} योग्य अलर्ट के लिए SMS डिलीवरी विफल`
+        : `SMS delivery failed for ${failedCount} eligible alert(s)`;
   }
   if (unavailableCount > 0 && pendingCount === 0) {
-    return 'SMS unavailable for eligible alert(s)';
+    return lang === 'te'
+      ? 'అర్హత గల హెచ్చరిక(ల)కు SMS అందుబాటులో లేదు'
+      : lang === 'hi'
+        ? 'योग्य अलर्ट के लिए SMS उपलब्ध नहीं है'
+        : 'SMS unavailable for eligible alert(s)';
   }
   if (pendingCount > 0) {
-    return `Pending / not attempted for ${pendingCount} existing eligible alert(s)`;
+    return lang === 'te'
+      ? `ఇప్పటికే ఉన్న ${pendingCount} అర్హత గల హెచ్చరిక(ల)కు పెండింగ్ / ప్రయత్నించలేదు`
+      : lang === 'hi'
+        ? `मौजूदा ${pendingCount} योग्य अलर्ट के लिए लंबित / प्रयास नहीं किया गया`
+        : `Pending / not attempted for ${pendingCount} existing eligible alert(s)`;
   }
-  return 'Configured & opted in (no Warning/Critical alerts yet)';
+  return lang === 'te'
+    ? 'సిద్ధంగా ఉంది & అనుమతి ఇచ్చారు (ఇంకా Warning/Critical హెచ్చరికలు లేవు)'
+    : lang === 'hi'
+      ? 'कॉन्फ़िगर और सहमत (अभी कोई Warning/Critical अलर्ट नहीं)'
+      : 'Configured & opted in (no Warning/Critical alerts yet)';
 };
 
 interface AlertsPanelProps {
@@ -107,15 +183,6 @@ interface AlertsPanelProps {
   };
   weather?: unknown;
 }
-
-const CATEGORY_LABELS: Record<AlertCategory, string> = {
-  weather: 'Weather & Rainfall',
-  disease_pest: 'Disease & Pest Risk',
-  irrigation: 'Irrigation Reminders',
-  soil_water: 'Soil & Water',
-  market: 'Market Updates',
-  crop_activity: 'Crop Activity',
-};
 
 const SEVERITY_STYLES: Record<AlertSeverity, string> = {
   critical: 'bg-red-50 text-red-800 border-red-200',
@@ -166,6 +233,10 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const smsPrefsRef = useRef<{ smsOptIn: boolean; smsPhone: string }>({ smsOptIn: false, smsPhone: '' });
   smsPrefsRef.current = { smsOptIn, smsPhone };
   const [fcmRegistered, setFcmRegistered] = useState<boolean>(false);
+  const [fcmSubscriptionId, setFcmSubscriptionId] = useState<string | null>(null);
+  const [fcmDeviceLabel, setFcmDeviceLabel] = useState<string | null>(null);
+  const [fcmDiagnostics, setFcmDiagnostics] = useState<FcmDiagnostics | null>(null);
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [pushStatus, setPushStatus] = useState<string>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
@@ -179,6 +250,8 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     if (!user) {
       setSmsPhone('');
       setSmsOptIn(false);
+      setFcmRegistered(false);
+      setFcmSubscriptionId(null);
       setProfileLoaded(true);
       return;
     }
@@ -186,18 +259,26 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     setProfileLoaded(false);
     user
       .getIdToken()
-      .then((token) =>
-        axios.get(`${API_URL}/farmer/profile`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-      )
-      .then((res) => {
+      .then(async (token) => {
+        const headers = { Authorization: `Bearer ${token}` };
+        const [profileRes, subsRes] = await Promise.all([
+          axios.get(`${API_URL}/farmer/profile`, { headers }).catch(() => null),
+          axios.get(`${API_URL}/farmer/push-subscriptions`, { headers }).catch(() => null),
+        ]);
         if (cancelled) return;
-        const loadedPhone = typeof res.data?.phone === 'string' ? res.data.phone : '';
-        const loadedOptIn = Boolean(res.data?.smsOptIn);
-        setSmsPhone(loadedPhone);
-        setSmsOptIn(loadedOptIn);
-        smsPrefsRef.current = { smsOptIn: loadedOptIn, smsPhone: loadedPhone };
+        if (profileRes?.data) {
+          const loadedPhone = typeof profileRes.data?.phone === 'string' ? profileRes.data.phone : '';
+          const loadedOptIn = Boolean(profileRes.data?.smsOptIn);
+          setSmsPhone(loadedPhone);
+          setSmsOptIn(loadedOptIn);
+          smsPrefsRef.current = { smsOptIn: loadedOptIn, smsPhone: loadedPhone };
+        }
+        if (subsRes?.data) {
+          const hasActiveSub = Boolean(subsRes.data?.registered && subsRes.data?.pushOptIn);
+          setFcmRegistered(hasActiveSub);
+          setFcmSubscriptionId(subsRes.data?.subscriptions?.[0]?.id || null);
+          setFcmDeviceLabel(subsRes.data?.subscriptions?.[0]?.deviceLabel || null);
+        }
       })
       .catch(() => {
         // ignore if profile hasn't been saved yet
@@ -249,48 +330,77 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   };
 
   const enableBrowserPush = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      toast.error('Browser notifications are not supported on this device.');
-      return;
-    }
-
+    setPushBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      setPushStatus(permission);
-      if (permission !== 'granted') {
-        toast.error('Notification permission was not granted.');
-        return;
+      const result = await enableFcmPush(user, API_URL);
+      setPushStatus(result.permission);
+      if (result.registered) {
+        setFcmRegistered(true);
+        setFcmSubscriptionId(result.subscriptionId || null);
+        setFcmDeviceLabel(result.deviceLabel || null);
+        toast.success('FCM push notifications enabled');
+      } else {
+        setFcmRegistered(false);
+        toast.error(result.reason || 'Remote FCM push is not configured.');
       }
-
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.register('/sw.js');
-        const vapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
-        const messagingSupported = await isMessagingSupported().catch(() => false);
-        if (vapidKey && messagingSupported && user) {
-          const messaging = getMessaging(app);
-          const fcmToken = await getToken(messaging, {
-            vapidKey,
-            serviceWorkerRegistration: reg,
-          });
-          if (fcmToken) {
-            const authToken = await user.getIdToken();
-            await axios.post(
-              `${API_URL}/farmer/push-subscriptions`,
-              { type: 'fcm', token: fcmToken },
-              { headers: { Authorization: `Bearer ${authToken}` } }
-            );
-            setFcmRegistered(true);
-            toast.success('FCM push subscription registered');
-            return;
-          }
-        }
-      }
-      setFcmRegistered(false);
-      toast.success('Browser permission granted (remote FCM requires VAPID key + sign-in)');
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to enable browser notifications.');
+      setFcmRegistered(false);
+      toast.error(err?.response?.data?.error || err?.message || 'Failed to enable push notifications.');
+    } finally {
+      setPushBusy(false);
     }
   };
+
+  const disableBrowserPush = async () => {
+    setPushBusy(true);
+    try {
+      await disableFcmPush(user, API_URL, fcmSubscriptionId);
+      setFcmRegistered(false);
+      setFcmSubscriptionId(null);
+      setFcmDeviceLabel(null);
+      toast.success('Push notifications disabled');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err?.message || 'Failed to disable push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void collectFcmDiagnostics({
+      permission:
+        pushStatus === 'granted' || pushStatus === 'denied' || pushStatus === 'default'
+          ? pushStatus
+          : 'unsupported',
+      tokenRegistered: fcmRegistered,
+      deviceLabel: fcmDeviceLabel,
+    }).then((diag) => {
+      if (!cancelled) setFcmDiagnostics(diag);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pushStatus, fcmRegistered, fcmDeviceLabel]);
+
+  useEffect(() => {
+    if (!fcmRegistered || !user) return;
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+    void subscribeForegroundFcm((msg) => {
+      toast(`${msg.title}${msg.body ? `: ${msg.body}` : ''}`);
+    }).then((fn) => {
+      if (cancelled) {
+        fn?.();
+      } else {
+        unsub = fn;
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [fcmRegistered, user]);
 
   const syncAlerts = useCallback(async () => {
     setLoading(true);
@@ -345,8 +455,9 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         );
         setSmsConfigured(Boolean(evalRes.data?.smsConfigured));
 
-        // Retrieve persisted 30-day alerts from backend Firestore API
-        const persistedRes = await axios.get(`${API_URL}/farmer/alerts`, authHeaders);
+        // Retrieve persisted 30-day alerts from backend Firestore API in the selected language
+        const activeLang = normalizeUiAlertLang(language);
+        const persistedRes = await axios.get(`${API_URL}/farmer/alerts?lang=${activeLang}`, authHeaders);
         const persistedRaw: AlertItem[] = Array.isArray(persistedRes.data?.alerts)
           ? persistedRes.data.alerts
           : [];
@@ -545,14 +656,21 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     [activeAlerts]
   );
 
+  const uiLang = normalizeUiAlertLang(language);
+  const ui = ALERT_UI_STRINGS[uiLang];
+  const categoryLabels = ALERT_CATEGORY_LABELS[uiLang];
+  const severityLabels = ALERT_SEVERITY_LABELS[uiLang];
+
   const displayedAlerts = useMemo(() => {
     const base = viewTab === 'active' ? activeAlerts : historyAlerts;
-    return base.filter((a) => {
-      if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
-      if (severityFilter !== 'all' && a.severity !== severityFilter) return false;
-      return true;
-    });
-  }, [viewTab, activeAlerts, historyAlerts, categoryFilter, severityFilter]);
+    return base
+      .filter((a) => {
+        if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
+        if (severityFilter !== 'all' && a.severity !== severityFilter) return false;
+        return true;
+      })
+      .map((a) => localizeAlertItemForDisplay(a, uiLang));
+  }, [viewTab, activeAlerts, historyAlerts, categoryFilter, severityFilter, uiLang]);
 
   return (
     <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs space-y-4">
@@ -561,16 +679,16 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         <div>
           <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
             <Bell size={17} className="text-[#245C45]" />
-            Alerts &amp; Notifications
+            {ui.heading}
             {unreadCount > 0 && (
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#245C45] text-white">
-                {unreadCount} Unread
+                {unreadCount} {ui.unread}
               </span>
             )}
           </h3>
           <p className="text-xs text-[#788078] mt-0.5">
-            Personalized for <strong>{crop}</strong> ({growthStage})
-            {lat !== null && lon !== null ? ` • Location: ${locationName || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}` : ' • Location not set'}
+            {ui.personalizedFor} <strong>{translateUiCrop(crop, uiLang)}</strong> ({translateUiStage(growthStage, uiLang)})
+            {lat !== null && lon !== null ? ` • ${ui.locationLabel}: ${locationName || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}` : ` • ${ui.locationNotSet}`}
           </p>
         </div>
 
@@ -587,11 +705,12 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
           </select>
           <button
             type="button"
-            onClick={() => void enableBrowserPush()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#EDF3F0] hover:bg-[#245C45] hover:text-white border border-[#245C45]/20 text-[#245C45] transition-colors"
+            disabled={pushBusy}
+            onClick={() => void (fcmRegistered ? disableBrowserPush() : enableBrowserPush())}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#EDF3F0] hover:bg-[#245C45] hover:text-white border border-[#245C45]/20 text-[#245C45] transition-colors disabled:opacity-50"
           >
             <Bell size={13} />
-            {pushStatus === 'granted' ? 'Push Enabled' : 'Enable Push'}
+            {fcmRegistered ? ui.disablePush : ui.enablePush}
           </button>
           <button
             type="button"
@@ -600,7 +719,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#252B27] transition-colors disabled:opacity-50"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            Refresh
+            {ui.refresh}
           </button>
           {unreadCount > 0 && viewTab === 'active' && (
             <button
@@ -609,7 +728,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors"
             >
               <CheckCheck size={13} />
-              Mark All as Read
+              {ui.markAllRead}
             </button>
           )}
         </div>
@@ -626,7 +745,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 onChange={(e) => setSmsOptIn(e.target.checked)}
                 className="rounded border-[#E5E9E5] text-[#245C45] focus:ring-[#245C45]"
               />
-              Receive SMS alerts (Critical &amp; Warning)
+              {ui.receiveSms}
             </label>
             <input
               type="tel"
@@ -643,7 +762,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             disabled={savingSmsPrefs}
             className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors disabled:opacity-50"
           >
-            {savingSmsPrefs ? 'Saving…' : 'Save SMS Settings'}
+            {savingSmsPrefs ? ui.saving : ui.saveSms}
           </button>
         </div>
       )}
@@ -675,7 +794,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 : 'text-[#788078] hover:text-[#252B27]'
             }`}
           >
-            Active Alerts ({activeAlerts.length})
+            {ui.activeAlerts} ({activeAlerts.length})
           </button>
           <button
             type="button"
@@ -687,7 +806,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             }`}
           >
             <Archive size={12} />
-            30-Day History ({historyAlerts.length})
+            {ui.history30d} ({historyAlerts.length})
           </button>
         </div>
 
@@ -699,8 +818,8 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
           >
-            <option value="all">All Categories</option>
-            {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+            <option value="all">{ui.allCategories}</option>
+            {Object.entries(categoryLabels).map(([key, label]) => (
               <option key={key} value={key}>{label}</option>
             ))}
           </select>
@@ -711,10 +830,10 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             onChange={(e) => setSeverityFilter(e.target.value)}
             className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
           >
-            <option value="all">All Severities</option>
-            <option value="critical">Critical</option>
-            <option value="warning">Warning</option>
-            <option value="info">Info</option>
+            <option value="all">{ui.allSeverities}</option>
+            <option value="critical">{severityLabels.critical}</option>
+            <option value="warning">{severityLabels.warning}</option>
+            <option value="info">{severityLabels.info}</option>
           </select>
         </div>
       </div>
@@ -723,18 +842,16 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
       {loading && alerts.length === 0 ? (
         <div className="py-12 flex flex-col items-center justify-center text-[#788078] text-xs">
           <div className="animate-spin h-7 w-7 border-3 border-[#E5E9E5] border-t-[#245C45] rounded-full mb-2" />
-          Evaluating personalized alerts…
+          {ui.evaluating}
         </div>
       ) : displayedAlerts.length === 0 ? (
         <div className="rounded-xl border border-[#E5E9E5] bg-[#F7F8F6] p-8 text-center space-y-1.5">
           <Bell className="w-8 h-8 text-[#788078] mx-auto opacity-50" />
           <p className="text-sm font-medium text-[#252B27]">
-            {viewTab === 'active' ? 'No Active Alerts' : 'No Archived Alerts'}
+            {viewTab === 'active' ? ui.noActiveTitle : ui.noArchivedTitle}
           </p>
           <p className="text-xs text-[#788078]">
-            {viewTab === 'active'
-              ? 'No verified weather warnings or rule-based alerts match your current filters.'
-              : 'Expired or archived alerts will appear here.'}
+            {viewTab === 'active' ? ui.noActiveDesc : ui.noArchivedDesc}
           </p>
         </div>
       ) : (
@@ -749,14 +866,14 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   {!alert.read && viewTab === 'active' && (
-                    <span className="w-2 h-2 rounded-full bg-[#245C45]" title="Unread" />
+                    <span className="w-2 h-2 rounded-full bg-[#245C45]" title={ui.unread} />
                   )}
                   <h4 className="font-semibold text-sm text-[#252B27]">{alert.title}</h4>
                   <span className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${SEVERITY_BADGES[alert.severity]}`}>
-                    {alert.severity}
+                    {severityLabels[alert.severity] || alert.severity}
                   </span>
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-white border border-[#E5E9E5] text-[#788078]">
-                    {CATEGORY_LABELS[alert.category] || alert.category}
+                    {categoryLabels[alert.category] || alert.category}
                   </span>
                   {alert.isDemo && (
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 border border-amber-200 text-amber-800">
@@ -772,7 +889,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[11px] font-medium text-[#245C45] transition-colors"
                   >
                     <Check size={12} />
-                    Mark as Read
+                    {ui.markAsRead}
                   </button>
                 )}
               </div>
@@ -780,7 +897,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <p className="text-xs text-[#252B27]/90 leading-relaxed">{alert.message || alert.description}</p>
               {alert.recommendedAction && (
                 <p className="text-xs text-[#245C45] font-medium mt-1.5">
-                  Recommended Action: {alert.recommendedAction}
+                  {ui.recommendedAction}: {alert.recommendedAction}
                 </p>
               )}
 
@@ -792,14 +909,14 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                   <span className="inline-flex items-center gap-1">
                     <MapPin size={11} className="text-[#245C45]" /> {alert.affectedLocation}
                   </span>
-                  <span>Source: <strong className="text-[#252B27]">{alert.source}</strong></span>
+                  <span>{ui.sourceLabel}: <strong className="text-[#252B27]">{alert.source}</strong></span>
                 </div>
                 <div className="flex items-center gap-2 text-[10px]">
                   <span className="inline-flex items-center gap-1">
-                    <Clock size={10} /> Created: {new Date(alert.createdAt).toLocaleString()}
+                    <Clock size={10} /> {ui.createdLabel}: {formatAlertTimestamp(alert.createdAt, uiLang)}
                   </span>
                   <span>•</span>
-                  <span>Expires: {new Date(alert.expiresAt).toLocaleString()}</span>
+                  <span>{ui.expiresLabel}: {formatAlertTimestamp(alert.expiresAt, uiLang)}</span>
                 </div>
               </div>
             </div>
@@ -810,22 +927,30 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
       {/* Notification Delivery Status */}
       <div className="pt-2 border-t border-[#E5E9E5] text-[11px] text-[#788078] flex flex-wrap items-center justify-between gap-2">
         <span>
-          Push:{' '}
+          {ui.pushPrefix}:{' '}
           {fcmRegistered
-            ? 'FCM token registered (Service Worker /sw.js)'
+            ? `${ui.pushFcmRegistered}${fcmDeviceLabel ? ` (${fcmDeviceLabel})` : ''}`
             : pushStatus === 'granted'
-              ? 'Browser permission granted only (remote FCM not configured)'
+              ? ui.pushGrantedOnly
               : pushStatus === 'denied'
-                ? 'Blocked by browser'
-                : 'Not enabled (click Enable Push)'}
+                ? ui.pushDenied
+                : ui.pushNotEnabled}
+          {fcmDiagnostics && (
+            <span className="ml-2 text-[10px] text-[#788078]/90">
+              • HTTPS: {fcmDiagnostics.isSecureContext ? 'OK' : 'No'} • SW:{' '}
+              {fcmDiagnostics.serviceWorkerActive ? 'Active' : 'Inactive'} • VAPID:{' '}
+              {fcmDiagnostics.vapidConfigured ? 'Set' : 'Missing'}
+            </span>
+          )}
         </span>
         <span>
-          SMS (Twilio):{' '}
+          {ui.smsPrefix}:{' '}
           {getSmsFooterStatusText({
             smsConfigured,
             isSignedIn: Boolean(user),
             smsOptIn,
             alerts,
+            lang: uiLang,
           })}
         </span>
       </div>

@@ -50,6 +50,12 @@ const E164_PHONE_REGEX = /^\+[1-9]\d{7,14}$/;
 export const isValidE164Phone = (phone: unknown): phone is string =>
   typeof phone === 'string' && E164_PHONE_REGEX.test(phone.trim());
 
+export const isValidFcmToken = (token: unknown): token is string => {
+  if (typeof token !== 'string') return false;
+  const trimmed = token.trim();
+  return trimmed.length >= 20 && trimmed.length <= 4096 && !/\s/.test(trimmed);
+};
+
 /**
  * Sends an SMS via Twilio when configured.
  * Never reports an unavailable/simulated SMS as successfully delivered.
@@ -109,7 +115,8 @@ export const deliverPushToFarmer = async (
   farmerId: string,
   title: string,
   message: string,
-  alertId: string
+  alertId: string,
+  metadata?: { severity?: string; category?: string }
 ): Promise<PushDeliveryResult> => {
   try {
     const snap = await db.collection('users').doc(farmerId).collection('push_subscriptions').get();
@@ -130,28 +137,51 @@ export const deliverPushToFarmer = async (
         status: 'unavailable',
         deliveredCount: 0,
         removedInvalidCount: 0,
-        reason: 'Browser notification permission stored locally; FCM/VAPID push token is not configured.',
+        reason: 'No valid FCM registration tokens found for this farmer.',
       };
     }
 
     let deliveredCount = 0;
     let removedInvalidCount = 0;
+    const errorCodes: string[] = [];
     const messaging = admin.messaging();
+    const severity = metadata?.severity || 'warning';
+    const category = metadata?.category || 'weather';
 
     for (const subDoc of fcmDocs) {
-      const token = String(subDoc.data().token);
+      const token = String(subDoc.data().token).trim();
+      if (!isValidFcmToken(token)) {
+        await subDoc.ref.delete();
+        removedInvalidCount += 1;
+        continue;
+      }
+
       try {
         await messaging.send({
           token,
           notification: { title, body: message },
-          data: { alertId },
+          data: {
+            alertId,
+            title,
+            body: message,
+            severity,
+            category,
+            url: '/dashboard/alerts',
+          },
+          webpush: {
+            fcmOptions: {
+              link: '/dashboard/alerts',
+            },
+          },
         });
         deliveredCount += 1;
       } catch (err: any) {
-        const code = err?.code || '';
+        const code = typeof err?.code === 'string' ? err.code : 'messaging/send-failed';
+        errorCodes.push(code);
         if (
           code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token'
+          code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/mismatched-credential'
         ) {
           await subDoc.ref.delete();
           removedInvalidCount += 1;
@@ -164,6 +194,7 @@ export const deliverPushToFarmer = async (
       status: deliveredCount > 0 ? 'sent' : 'failed',
       deliveredCount,
       removedInvalidCount,
+      ...(deliveredCount === 0 && errorCodes.length > 0 ? { reason: errorCodes[0] } : {}),
     };
   } catch (err: any) {
     return {

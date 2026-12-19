@@ -11,6 +11,7 @@ import {
   getFarmerAlerts,
   evaluateAndPersistFarmerAlerts,
   updateAlertReadStatus,
+  getPushSubscriptions,
   registerPushSubscription,
   removePushSubscription,
   processScheduledAlerts,
@@ -110,6 +111,7 @@ router.put('/farmer/profile', verifyFirebaseAuth, farmerRateLimiter, upsertFarme
 router.get('/farmer/alerts', verifyFirebaseAuth, farmerRateLimiter, getFarmerAlerts);
 router.post('/farmer/alerts/evaluate', verifyFirebaseAuth, farmerRateLimiter, evaluateAndPersistFarmerAlerts);
 router.patch('/farmer/alerts/:alertId/read', verifyFirebaseAuth, farmerRateLimiter, updateAlertReadStatus);
+router.get('/farmer/push-subscriptions', verifyFirebaseAuth, farmerRateLimiter, getPushSubscriptions);
 router.post('/farmer/push-subscriptions', verifyFirebaseAuth, farmerRateLimiter, registerPushSubscription);
 router.delete('/farmer/push-subscriptions/:id', verifyFirebaseAuth, farmerRateLimiter, removePushSubscription);
 

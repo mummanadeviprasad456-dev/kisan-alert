@@ -3,7 +3,13 @@ import axios from 'axios';
 import { db } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { evaluatePersonalizedAlerts, PersonalizedAlert } from '../services/alertEngine';
-import { deliverPushToFarmer, deliverSmsNotification, isValidE164Phone } from '../services/notificationService';
+import { resolveAlertForLanguage } from '../services/alertLocalization';
+import {
+  deliverPushToFarmer,
+  deliverSmsNotification,
+  isValidE164Phone,
+  isValidFcmToken,
+} from '../services/notificationService';
 
 const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
 const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
@@ -25,6 +31,26 @@ const sanitizeFarmId = (raw?: unknown): string => {
   if (typeof raw !== 'string') return 'default';
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   return cleaned || 'default';
+};
+
+export const summarizeDeviceLabel = (rawUserAgent?: unknown): string => {
+  const ua = typeof rawUserAgent === 'string' ? rawUserAgent : '';
+  if (!ua) return 'Unknown Browser';
+
+  let browser = 'Browser';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua) && !/Chromium\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+  let os = 'Unknown OS';
+  if (/Android/i.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  return `${browser} on ${os}`;
 };
 
 export const getFarmerProfile = async (req: AuthenticatedRequest, res: Response) => {
@@ -216,6 +242,16 @@ export const getFarmerAlerts = async (req: AuthenticatedRequest, res: Response) 
   try {
     const uid = req.user!.uid;
     const farmFilter = typeof req.query.farmId === 'string' ? sanitizeFarmId(req.query.farmId) : null;
+    const queryLang = typeof req.query.lang === 'string' ? req.query.lang : undefined;
+
+    let resolvedLang = queryLang;
+    if (!resolvedLang) {
+      const targetFarmId = farmFilter || 'default';
+      const farmSnap = await db.collection('farms').doc(`${uid}_${targetFarmId}`).get();
+      if (farmSnap.exists) {
+        resolvedLang = farmSnap.data()?.preferredLanguage;
+      }
+    }
 
     const snap = await db.collection('users').doc(uid).collection('alerts').get();
     const raw: PersonalizedAlert[] = [];
@@ -228,7 +264,9 @@ export const getFarmerAlerts = async (req: AuthenticatedRequest, res: Response) 
     const { valid, expiredIds } = filterAndCleanup30DayAlerts(raw);
     const cleanedUpCount = await commitChunkedDeletes(uid, expiredIds);
 
-    const filtered = farmFilter ? valid.filter((a) => a.farmId === farmFilter) : valid;
+    const filtered = (farmFilter ? valid.filter((a) => a.farmId === farmFilter) : valid).map((a) =>
+      resolveAlertForLanguage(a, resolvedLang)
+    );
     return res.json({
       alerts: filtered,
       retentionDays: 30,
@@ -289,12 +327,27 @@ export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, 
       }
 
       if (deliverExternal !== false && (alert.severity === 'critical' || alert.severity === 'warning')) {
-        const pushRes = await deliverPushToFarmer(uid, alert.title, alert.message, alert.alertId);
-        alert.deliveryStatus.push = pushRes.status;
+        if (farmData?.pushOptIn !== false) {
+          try {
+            const pushRes = await deliverPushToFarmer(uid, alert.title, alert.message, alert.alertId, {
+              severity: alert.severity,
+              category: alert.category,
+            });
+            alert.deliveryStatus.push = pushRes.status;
+          } catch {
+            alert.deliveryStatus.push = 'failed';
+          }
+        } else {
+          alert.deliveryStatus.push = 'unavailable';
+        }
 
         if (farmData?.smsOptIn === true && isValidE164Phone(farmData?.phone)) {
-          const smsRes = await deliverSmsNotification(farmData.phone, alert.title, alert.message);
-          alert.deliveryStatus.sms = smsRes.status;
+          try {
+            const smsRes = await deliverSmsNotification(farmData.phone, alert.title, alert.message);
+            alert.deliveryStatus.sms = smsRes.status;
+          } catch {
+            alert.deliveryStatus.sms = 'failed';
+          }
         } else {
           alert.deliveryStatus.sms = 'unavailable';
         }
@@ -356,33 +409,80 @@ export const updateAlertReadStatus = async (req: AuthenticatedRequest, res: Resp
   }
 };
 
+export const getPushSubscriptions = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.user!.uid;
+    const [subsSnap, farmSnap] = await Promise.all([
+      db.collection('users').doc(uid).collection('push_subscriptions').get(),
+      db.collection('farms').doc(`${uid}_default`).get(),
+    ]);
+
+    const subscriptions = subsSnap.docs
+      .filter((d) => d.data()?.type === 'fcm' && d.data()?.token)
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          type: data.type,
+          deviceLabel: typeof data.deviceLabel === 'string' ? data.deviceLabel : 'Unknown Browser',
+          updatedAt: data.updatedAt || null,
+        };
+      });
+
+    const farmData = farmSnap.exists ? farmSnap.data() : null;
+    const pushOptIn = farmData?.pushOptIn !== false && subscriptions.length > 0;
+
+    return res.json({
+      registered: subscriptions.length > 0,
+      count: subscriptions.length,
+      deviceCount: subscriptions.length,
+      pushOptIn,
+      fcmAdminConfigured: Boolean(
+        process.env.FIREBASE_PROJECT_ID &&
+        process.env.FIREBASE_CLIENT_EMAIL &&
+        process.env.FIREBASE_PRIVATE_KEY
+      ),
+      subscriptions,
+    });
+  } catch (err: any) {
+    console.error('Get push subscriptions error:', err?.message || 'Unknown error');
+    return res.status(500).json({ error: 'Failed to load push subscription status.' });
+  }
+};
+
 export const registerPushSubscription = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const uid = req.user!.uid;
     const { type, token } = req.body || {};
 
-    if (type !== 'fcm' || typeof token !== 'string' || !token.trim()) {
+    if (type !== 'fcm' || !isValidFcmToken(token)) {
       return res.status(400).json({ error: 'A valid FCM registration token (type: "fcm") is required.' });
     }
 
     const nowIso = new Date().toISOString();
-    const subId = Buffer.from(token.trim()).toString('base64url').slice(0, 48);
+    const trimmedToken = token.trim();
+    const subId = Buffer.from(trimmedToken).toString('base64url').slice(0, 48);
+    const deviceLabel = summarizeDeviceLabel(req.headers['user-agent']);
 
-    await db
-      .collection('users')
-      .doc(uid)
-      .collection('push_subscriptions')
-      .doc(subId)
-      .set({
-        id: subId,
-        farmerId: uid,
-        type: 'fcm',
-        token: token.trim(),
-        updatedAt: nowIso,
-        createdAt: nowIso,
-      });
+    await Promise.all([
+      db
+        .collection('users')
+        .doc(uid)
+        .collection('push_subscriptions')
+        .doc(subId)
+        .set({
+          id: subId,
+          farmerId: uid,
+          type: 'fcm',
+          token: trimmedToken,
+          deviceLabel,
+          updatedAt: nowIso,
+          createdAt: nowIso,
+        }),
+      db.collection('farms').doc(`${uid}_default`).set({ farmerId: uid, pushOptIn: true, updatedAt: nowIso }, { merge: true }),
+    ]);
 
-    return res.json({ id: subId, type: 'fcm', status: 'registered' });
+    return res.json({ id: subId, type: 'fcm', deviceLabel, status: 'registered', pushOptIn: true });
   } catch (err: any) {
     console.error('Register push subscription error:', err?.message || 'Unknown error');
     return res.status(500).json({ error: 'Failed to register push subscription.' });
@@ -396,8 +496,37 @@ export const removePushSubscription = async (req: AuthenticatedRequest, res: Res
     if (!subId) {
       return res.status(400).json({ error: 'Subscription ID is required.' });
     }
-    await db.collection('users').doc(uid).collection('push_subscriptions').doc(subId).delete();
-    return res.json({ id: subId, status: 'removed' });
+
+    const subsCol = db.collection('users').doc(uid).collection('push_subscriptions');
+    const nowIso = new Date().toISOString();
+
+    if (subId === 'all') {
+      const snap = await subsCol.get();
+      await Promise.all(snap.docs.map((d) => d.ref.delete()));
+      await db
+        .collection('farms')
+        .doc(`${uid}_default`)
+        .set({ farmerId: uid, pushOptIn: false, updatedAt: nowIso }, { merge: true });
+      return res.json({ id: 'all', status: 'removed', pushOptIn: false });
+    }
+
+    const subRef = subsCol.doc(subId);
+    const existing = await subRef.get();
+    if (existing.exists && existing.data()?.farmerId && existing.data()?.farmerId !== uid) {
+      return res.status(403).json({ error: 'Access denied to this push subscription.' });
+    }
+
+    await subRef.delete();
+    const remaining = await subsCol.get();
+    const hasRemaining = remaining.docs.some((d) => d.data()?.type === 'fcm' && d.data()?.token);
+    if (!hasRemaining) {
+      await db
+        .collection('farms')
+        .doc(`${uid}_default`)
+        .set({ farmerId: uid, pushOptIn: false, updatedAt: nowIso }, { merge: true });
+    }
+
+    return res.json({ id: subId, status: 'removed', pushOptIn: hasRemaining });
   } catch (err: any) {
     console.error('Remove push subscription error:', err?.message || 'Unknown error');
     return res.status(500).json({ error: 'Failed to remove push subscription.' });
@@ -511,8 +640,22 @@ export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Re
         for (const alert of evaluated) {
           if (existingIds.has(alert.alertId)) continue;
           if (alert.severity === 'critical' || alert.severity === 'warning') {
-            const pushRes = await deliverPushToFarmer(farm.farmerId, alert.title, alert.message, alert.alertId);
-            alert.deliveryStatus.push = pushRes.status;
+            if ((farm as any).pushOptIn !== false) {
+              try {
+                const pushRes = await deliverPushToFarmer(
+                  farm.farmerId,
+                  alert.title,
+                  alert.message,
+                  alert.alertId,
+                  { severity: alert.severity, category: alert.category }
+                );
+                alert.deliveryStatus.push = pushRes.status;
+              } catch {
+                alert.deliveryStatus.push = 'failed';
+              }
+            } else {
+              alert.deliveryStatus.push = 'unavailable';
+            }
             if (farm.smsOptIn && farm.phone) {
               const smsRes = await deliverSmsNotification(farm.phone, alert.title, alert.message);
               alert.deliveryStatus.sms = smsRes.status;

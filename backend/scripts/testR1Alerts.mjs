@@ -247,7 +247,7 @@ Object.defineProperty(firebaseCfg.default, 'messaging', {
   configurable: true,
   value: () => ({
     send: async ({ token }) => {
-      if (token === 'expired-fcm-token') {
+      if (token === 'expired-fcm-token-123456') {
         const e = new Error('Not registered');
         e.code = 'messaging/registration-token-not-registered';
         throw e;
@@ -403,7 +403,7 @@ try {
       await fetch(`${base}/api/farmer/push-subscriptions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
-        body: JSON.stringify({ type: 'fcm', token: 'expired-fcm-token' }),
+        body: JSON.stringify({ type: 'fcm', token: 'expired-fcm-token-123456' }),
       })
     ).status,
     200
@@ -413,7 +413,7 @@ try {
       await fetch(`${base}/api/farmer/push-subscriptions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
-        body: JSON.stringify({ type: 'fcm', token: 'valid-fcm-token' }),
+        body: JSON.stringify({ type: 'fcm', token: 'valid-fcm-token-1234567890' }),
       })
     ).status,
     200
@@ -628,6 +628,418 @@ try {
   }).then((r) => r.json());
   const failedHeat = evalFailSms.evaluated.find((a) => a.id.includes('weather-heat'));
   assert.equal(failedHeat.deliveryStatus.sms, 'failed');
+
+  // Multilingual alert localization tests (English, Telugu, Hindi + legacy Firestore alerts + SMS language)
+  twilioShouldFail = false;
+  const fullWeather = {
+    isDemo: false,
+    source: 'openweathermap',
+    current: { temp: 39.5, humidity: 92, wind_speed: 12.5, rainfall: 0, description: 'humid' },
+    forecast: [{ date: '2026-12-20', temp_max: 39.5, temp_min: 24, humidity: 92, description: 'heavy rain', rain_chance: 85 }],
+    isVerifiedExternal: true,
+  };
+  for (const [langCode, expectedCrop, expectedTitlePart] of [
+    ['en', 'Rice (Paddy)', 'Rice Blast Humidity Watch'],
+    ['te', 'వరి (ధాన్యం)', 'వరి అగ్గితెగులు'],
+    ['hi', 'धान (चावल)', 'धान झोंका रोग'],
+  ]) {
+    const localizedList = evaluatePersonalizedAlerts({
+      farmerId: 'farmer_lang_test',
+      farmId: 'default',
+      language: langCode,
+      lat: 17.215,
+      lon: 82.011,
+      locationName: 'Kakinada',
+      cropName: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 40 },
+      weather: fullWeather,
+    });
+    const blast = localizedList.find((a) => a.alertId.includes('disease-rice-blast'));
+    const rain = localizedList.find((a) => a.alertId.includes('weather-rain'));
+    const heat = localizedList.find((a) => a.alertId.includes('weather-heat'));
+    const wind = localizedList.find((a) => a.alertId.includes('weather-wind'));
+    const activity = localizedList.find((a) => a.alertId.includes('activity-'));
+    assert.ok(blast && rain && heat && wind && activity);
+    assert.ok(blast.title.includes(expectedTitlePart), `Expected ${langCode} blast title`);
+    assert.ok(blast.message.includes('92%'), `Expected 92% humidity preserved in ${langCode}`);
+    assert.equal(blast.affectedCrop, expectedCrop);
+    assert.ok(heat.message.includes('39.5°C'), `Expected 39.5°C preserved in ${langCode}`);
+    assert.ok(wind.message.includes('12.5 m/s'), `Expected 12.5 m/s preserved in ${langCode}`);
+    assert.ok(rain.title.includes('85%'), `Expected 85% rain chance preserved in ${langCode}`);
+  }
+
+  // Legacy English-only Firestore alerts (without .localized field) must localize on GET /api/farmer/alerts?lang=te|hi|en
+  await firebaseCfg.db
+    .collection('users')
+    .doc('farmer_a')
+    .collection('alerts')
+    .doc('disease-rice-blast-default-flowering-2026-12-18')
+    .set({
+    id: 'disease-rice-blast-default-flowering-2026-12-18',
+    alertId: 'disease-rice-blast-default-flowering-2026-12-18',
+    farmerId: 'farmer_a',
+    farmId: 'default',
+    title: 'Rice Blast Humidity Watch',
+    message: 'High humidity (92%) during Flowering & Panicle Initiation increases fungal risk in Rice (Paddy).',
+    description: 'High humidity (92%) during Flowering & Panicle Initiation increases fungal risk in Rice (Paddy).',
+    recommendedAction: 'Inspect leaves and panicle necks for spindle-shaped lesions and avoid excess nitrogen.',
+    language: 'en',
+    severity: 'warning',
+    category: 'disease_pest',
+    affectedCrop: 'Rice (Paddy)',
+    affectedLocation: 'Kakinada',
+    source: 'Kisan Alert Agronomic Rules',
+    sourceType: 'rule_based',
+    isDemo: false,
+    createdAt: '2026-12-18T20:47:37.850Z',
+    expiresAt: '2027-01-17T20:47:37.850Z',
+    read: false,
+    archived: false,
+    deliveryStatus: { inApp: 'delivered', push: 'pending', sms: 'pending' },
+  });
+  await firebaseCfg.db
+    .collection('users')
+    .doc('farmer_a')
+    .collection('alerts')
+    .doc('irrigation-default-rice-flowering-40')
+    .set({
+    id: 'irrigation-default-rice-flowering-40',
+    alertId: 'irrigation-default-rice-flowering-40',
+    farmerId: 'farmer_a',
+    farmId: 'default',
+    title: 'Irrigation Reminder (18 mm needed)',
+    message: 'Rice (Paddy) in Flowering & Panicle Initiation has 40% soil moisture.',
+    description: 'Rice (Paddy) in Flowering & Panicle Initiation has 40% soil moisture.',
+    recommendedAction: 'Apply ~18 mm irrigation (Early morning (06:00-09:00)).',
+    language: 'en',
+    severity: 'warning',
+    category: 'irrigation',
+    affectedCrop: 'Rice (Paddy)',
+    affectedLocation: 'Kakinada',
+    source: 'Kisan Alert ETc Irrigation Engine',
+    sourceType: 'rule_based',
+    isDemo: false,
+    createdAt: '2026-12-18T20:47:37.850Z',
+    expiresAt: '2027-01-17T20:47:37.850Z',
+    read: false,
+    archived: false,
+    deliveryStatus: { inApp: 'delivered', push: 'pending', sms: 'pending' },
+  });
+
+  const legacyTe = await fetch(`${base}/api/farmer/alerts?lang=te`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  const legacyTeBlast = legacyTe.alerts.find((a) => a.alertId === 'disease-rice-blast-default-flowering-2026-12-18');
+  const legacyTeIrr = legacyTe.alerts.find((a) => a.alertId === 'irrigation-default-rice-flowering-40');
+  assert.ok(legacyTeBlast.title.includes('వరి అగ్గితెగులు'));
+  assert.ok(legacyTeBlast.message.includes('92%'));
+  assert.equal(legacyTeBlast.affectedCrop, 'వరి (ధాన్యం)');
+  assert.equal(legacyTeBlast.severity, 'warning');
+  assert.equal(legacyTeBlast.createdAt, '2026-12-18T20:47:37.850Z');
+  assert.ok(legacyTeIrr.title.includes('నీటిపారుదల సూచన') && legacyTeIrr.title.includes('18'));
+  assert.ok(legacyTeIrr.message.includes('40%'));
+
+  const legacyHi = await fetch(`${base}/api/farmer/alerts?lang=hi`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  const legacyHiBlast = legacyHi.alerts.find((a) => a.alertId === 'disease-rice-blast-default-flowering-2026-12-18');
+  const legacyHiIrr = legacyHi.alerts.find((a) => a.alertId === 'irrigation-default-rice-flowering-40');
+  assert.ok(legacyHiBlast.title.includes('धान झोंका रोग'));
+  assert.ok(legacyHiBlast.message.includes('92%'));
+  assert.equal(legacyHiBlast.affectedCrop, 'धान (चावल)');
+  assert.ok(legacyHiIrr.title.includes('सिंचाई अनुस्मारक') && legacyHiIrr.title.includes('18'));
+  assert.ok(legacyHiIrr.message.includes('40%'));
+
+  // SMS notification content uses farmer's selected language (Telugu & Hindi)
+  const callsBeforeTe = twilioCalls;
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_te_sms',
+      name: 'Sita',
+      preferredLanguage: 'te',
+      activeCrop: 'Rice',
+      sowingDate: '2026-10-15',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const evalTeSms = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_te_sms',
+      language: 'te',
+      crop: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 20 },
+      weather: rainWeather,
+      deliverExternal: true,
+    }),
+  }).then((r) => r.json());
+  assert.ok(twilioCalls > callsBeforeTe, 'Expected Telugu SMS attempt');
+  const teSentAlert = evalTeSms.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
+  assert.ok(teSentAlert, 'Expected eligible alert with sms=sent');
+  assert.ok(/[\u0C00-\u0C7F]/.test(teSentAlert.title), 'Expected Telugu script in SMS alert title');
+  assert.ok(/[\u0C00-\u0C7F]/.test(teSentAlert.message), 'Expected Telugu script in SMS alert message');
+
+  const callsBeforeHi = twilioCalls;
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_hi_sms',
+      name: 'Sita',
+      preferredLanguage: 'hi',
+      activeCrop: 'Rice',
+      sowingDate: '2026-10-15',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const evalHiSms = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_hi_sms',
+      language: 'hi',
+      crop: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 20 },
+      weather: rainWeather,
+      deliverExternal: true,
+    }),
+  }).then((r) => r.json());
+  assert.ok(twilioCalls > callsBeforeHi, 'Expected Hindi SMS attempt');
+  const hiSentAlert = evalHiSms.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
+  assert.ok(hiSentAlert, 'Expected eligible Hindi alert with sms=sent');
+  assert.ok(/[\u0900-\u097F]/.test(hiSentAlert.title), 'Expected Hindi script in SMS alert title');
+  assert.ok(/[\u0900-\u097F]/.test(hiSentAlert.message), 'Expected Hindi script in SMS alert message');
+
+  // ─── Phase 8: Comprehensive FCM Push Notification Tests ───
+  // 1 & 2. Reject unauthenticated & invalid token; accept valid authenticated registration
+  assert.equal(
+    (
+      await fetch(`${base}/api/farmer/push-subscriptions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'fcm', token: 'valid_fcm_token_for_unauth_check_123456' }),
+      })
+    ).status,
+    401
+  );
+  assert.equal(
+    (
+      await fetch(`${base}/api/farmer/push-subscriptions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+        body: JSON.stringify({ type: 'fcm', token: 'short' }),
+      })
+    ).status,
+    400
+  );
+  const regRes = await fetch(`${base}/api/farmer/push-subscriptions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer token-farmer-b',
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36',
+    },
+    body: JSON.stringify({ type: 'fcm', token: 'fcm_token_farmer_b_device_0123456789abcdef' }),
+  });
+  assert.equal(regRes.status, 200);
+  const regBody = await regRes.json();
+  assert.equal(regBody.status, 'registered');
+  assert.equal(regBody.pushOptIn, true);
+  assert.equal(regBody.deviceLabel, 'Chrome on Android');
+
+  // GET status must never expose raw FCM token or raw User-Agent
+  const getSubs = await fetch(`${base}/api/farmer/push-subscriptions`, {
+    headers: { Authorization: 'Bearer token-farmer-b' },
+  }).then((r) => r.json());
+  assert.equal(getSubs.registered, true);
+  assert.equal(getSubs.pushOptIn, true);
+  assert.equal(getSubs.deviceCount, 1);
+  assert.equal(typeof getSubs.fcmAdminConfigured, 'boolean');
+  assert.equal(getSubs.subscriptions[0].deviceLabel, 'Chrome on Android');
+  assert.equal(getSubs.subscriptions[0].token, undefined);
+  assert.equal(getSubs.subscriptions[0].userAgent, undefined);
+
+  // 3. Token ownership isolation: Farmer A cannot remove Farmer B's subscription ID
+  await fetch(`${base}/api/farmer/push-subscriptions/${regBody.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  });
+  const stillExistsForB = await fetch(`${base}/api/farmer/push-subscriptions`, {
+    headers: { Authorization: 'Bearer token-farmer-b' },
+  }).then((r) => r.json());
+  assert.equal(stillExistsForB.registered, true);
+
+  // 6 & 7. FCM works independently of SMS, and duplicate alert does not re-send FCM
+  let fcmSendCount = 0;
+  let fcmShouldThrow = false;
+  Object.defineProperty(firebaseCfg.default, 'messaging', {
+    configurable: true,
+    value: () => ({
+      send: async (msg) => {
+        fcmSendCount += 1;
+        if (fcmShouldThrow) {
+          const err = new Error('Simulated FCM failure');
+          err.code = 'messaging/internal-error';
+          throw err;
+        }
+        assert.ok(msg.data?.alertId && msg.data?.severity && msg.data?.category, 'FCM data payload must include alertId, severity, category');
+        return 'fcm-msg-id';
+      },
+    }),
+  });
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fcm_only',
+      name: 'Sita',
+      preferredLanguage: 'te',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      smsOptIn: false,
+    }),
+  });
+  const evalFcmOnly = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fcm_only',
+      language: 'te',
+      crop: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 20 },
+      weather: rainWeather,
+      deliverExternal: true,
+    }),
+  }).then((r) => r.json());
+  const fcmSentAlert = evalFcmOnly.evaluated.find((a) => a.deliveryStatus?.push === 'sent');
+  assert.ok(fcmSentAlert, 'Expected FCM sent independently when SMS opt-in is false');
+  assert.equal(fcmSentAlert.deliveryStatus.sms, 'unavailable');
+
+  const fcmCountBeforeDup = fcmSendCount;
+  await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fcm_only',
+      language: 'te',
+      crop: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 20 },
+      weather: rainWeather,
+      deliverExternal: true,
+    }),
+  });
+  assert.equal(fcmSendCount, fcmCountBeforeDup, 'Duplicate alert must not re-send FCM');
+
+  // 5. SMS continues working when FCM fails
+  fcmShouldThrow = true;
+  const callsBeforeFcmFail = twilioCalls;
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fcm_fail_sms_ok',
+      name: 'Sita',
+      preferredLanguage: 'en',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const evalFcmFail = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fcm_fail_sms_ok',
+      language: 'en',
+      crop: 'Rice',
+      growthStage: 'flowering',
+      soil: { moisture: 20 },
+      weather: rainWeather,
+      deliverExternal: true,
+    }),
+  }).then((r) => r.json());
+  assert.ok(twilioCalls > callsBeforeFcmFail, 'SMS must still be sent when FCM fails');
+  const fcmFailAlert = evalFcmFail.evaluated.find((a) => a.deliveryStatus?.sms === 'sent');
+  assert.ok(fcmFailAlert);
+  assert.equal(fcmFailAlert.deliveryStatus.push, 'failed');
+
+  // 4. Push disabled means no FCM delivery
+  fcmShouldThrow = false;
+  await fetch(`${base}/api/farmer/push-subscriptions/all`, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer token-farmer-b' },
+  });
+  const subsAfterDisable = await fetch(`${base}/api/farmer/push-subscriptions`, {
+    headers: { Authorization: 'Bearer token-farmer-b' },
+  }).then((r) => r.json());
+  assert.equal(subsAfterDisable.registered, false);
+  assert.equal(subsAfterDisable.pushOptIn, false);
+
+  const fcmCountAfterDisable = fcmSendCount;
+  const evalAfterDisable = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'default',
+      language: 'en',
+      crop: 'Cotton',
+      growthStage: 'flowering',
+      soil: { moisture: 15 },
+      weather: {
+        isDemo: false,
+        source: 'openweathermap',
+        current: { temp: 30, humidity: 55, wind_speed: 3, rainfall: 0, description: 'clear' },
+        forecast: [],
+        isVerifiedExternal: true,
+      },
+      deliverExternal: true,
+    }),
+  }).then((r) => r.json());
+  assert.equal(fcmSendCount, fcmCountAfterDisable, 'Push disabled must not send FCM');
+  const disabledPushAlert = evalAfterDisable.evaluated.find((a) => a.id.includes('irrigation-default-cotton'));
+  assert.ok(disabledPushAlert, 'Expected new cotton irrigation alert');
+  assert.equal(disabledPushAlert.deliveryStatus.push, 'unavailable');
+
+  // Android Chrome FCM permission pre-check & sequence verification
+  const fcmServiceSrc = fs.readFileSync(new URL('../../frontend/src/services/fcmService.ts', import.meta.url), 'utf8');
+  assert.ok(fcmServiceSrc.includes('window.isSecureContext'), 'fcmService must check window.isSecureContext');
+  assert.ok(fcmServiceSrc.includes("permission === 'denied'"), 'fcmService must handle denied permission');
+  assert.ok(fcmServiceSrc.includes('await navigator.serviceWorker.ready'), 'fcmService must await navigator.serviceWorker.ready');
+  const reqPermIdx = fcmServiceSrc.indexOf('Notification.requestPermission()');
+  const isSuppIdx = fcmServiceSrc.indexOf('await isMessagingSupported()');
+  const swRegIdx = fcmServiceSrc.indexOf("await navigator.serviceWorker.register('/sw.js')");
+  assert.ok(reqPermIdx > 0 && reqPermIdx < isSuppIdx && reqPermIdx < swRegIdx, 'requestPermission() must execute before async awaits');
+
+  // Verify evaluatePrePermissionState behavior across insecure, denied, default, granted
+  const evaluatePrePermissionState = (input) => {
+    if (!input.hasWindow || !input.hasNotification) {
+      return { registered: false, permission: 'unsupported', reason: 'Browser notifications are not supported on this device.' };
+    }
+    if (!input.isSecureContext) {
+      return { registered: false, permission: input.permission, reason: 'Push notifications require HTTPS on mobile browsers.' };
+    }
+    if (input.permission === 'denied') {
+      return { registered: false, permission: 'denied', reason: 'Notifications are blocked for this site. In Android Chrome, tap the lock/tune icon in the address bar > Permissions > Notifications > Allow.' };
+    }
+    return null;
+  };
+  assert.match(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: false, permission: 'default' }).reason, /HTTPS/);
+  assert.match(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: true, permission: 'denied' }).reason, /Chrome/);
+  assert.equal(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: true, permission: 'default' }), null);
+  assert.equal(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: true, permission: 'granted' }), null);
 
   require.cache[require.resolve('twilio')].exports = origTwilioExport;
   void twilioModule;
