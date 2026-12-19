@@ -1,13 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell, Check, CheckCheck, Clock, Filter, Info, MapPin, RefreshCw, Sprout, AlertTriangle, Archive,
 } from 'lucide-react';
 import axios from 'axios';
-import {
-  collection, doc, getDocs, setDoc, updateDoc, writeBatch,
-} from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import app, { db } from '../../firebase/config';
+import app from '../../firebase/config';
 import { getMessaging, getToken, isSupported as isMessagingSupported } from 'firebase/messaging';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -44,7 +41,54 @@ export interface AlertItem {
   read: boolean;
   readStatus?: 'unread' | 'read';
   archived: boolean;
+  deliveryStatus?: {
+    inApp?: string;
+    push?: string;
+    sms?: string;
+  };
 }
+
+const isValidE164Client = (phone: string): boolean => /^\+[1-9]\d{7,14}$/.test(phone.trim());
+
+export const getSmsFooterStatusText = (params: {
+  smsConfigured: boolean;
+  isSignedIn: boolean;
+  smsOptIn: boolean;
+  alerts: AlertItem[];
+}): string => {
+  const { smsConfigured, isSignedIn, smsOptIn, alerts } = params;
+  if (!smsConfigured) return 'Unavailable (Twilio credentials not set)';
+  if (!isSignedIn) return 'Sign in and opt in to receive SMS';
+  if (!smsOptIn) return 'Configured on server (opt-in disabled)';
+
+  const eligible = alerts.filter((a) => a.severity === 'critical' || a.severity === 'warning');
+  if (eligible.length === 0) {
+    return 'Configured & opted in (no Warning/Critical alerts yet)';
+  }
+
+  const statuses = eligible.map((a) => a.deliveryStatus?.sms).filter(Boolean) as string[];
+  const sentCount = statuses.filter((s) => s === 'sent').length;
+  const failedCount = statuses.filter((s) => s === 'failed').length;
+  const unavailableCount = statuses.filter((s) => s === 'unavailable').length;
+  const pendingCount = statuses.filter((s) => s === 'pending').length;
+
+  if (sentCount > 0 && failedCount > 0) {
+    return `SMS sent (${sentCount}), failed (${failedCount}) for eligible alerts`;
+  }
+  if (sentCount > 0) {
+    return `SMS sent for ${sentCount} eligible alert(s)`;
+  }
+  if (failedCount > 0) {
+    return `SMS delivery failed for ${failedCount} eligible alert(s)`;
+  }
+  if (unavailableCount > 0 && pendingCount === 0) {
+    return 'SMS unavailable for eligible alert(s)';
+  }
+  if (pendingCount > 0) {
+    return `Pending / not attempted for ${pendingCount} existing eligible alert(s)`;
+  }
+  return 'Configured & opted in (no Warning/Critical alerts yet)';
+};
 
 interface AlertsPanelProps {
   lat: number | null;
@@ -115,6 +159,12 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [smsConfigured, setSmsConfigured] = useState<boolean>(false);
+  const [smsPhone, setSmsPhone] = useState<string>('');
+  const [smsOptIn, setSmsOptIn] = useState<boolean>(false);
+  const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
+  const [savingSmsPrefs, setSavingSmsPrefs] = useState<boolean>(false);
+  const smsPrefsRef = useRef<{ smsOptIn: boolean; smsPhone: string }>({ smsOptIn: false, smsPhone: '' });
+  smsPrefsRef.current = { smsOptIn, smsPhone };
   const [fcmRegistered, setFcmRegistered] = useState<boolean>(false);
   const [pushStatus, setPushStatus] = useState<string>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
@@ -124,6 +174,79 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const [viewTab, setViewTab] = useState<'active' | 'history'>('active');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
+
+  useEffect(() => {
+    if (!user) {
+      setSmsPhone('');
+      setSmsOptIn(false);
+      setProfileLoaded(true);
+      return;
+    }
+    let cancelled = false;
+    setProfileLoaded(false);
+    user
+      .getIdToken()
+      .then((token) =>
+        axios.get(`${API_URL}/farmer/profile`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      )
+      .then((res) => {
+        if (cancelled) return;
+        const loadedPhone = typeof res.data?.phone === 'string' ? res.data.phone : '';
+        const loadedOptIn = Boolean(res.data?.smsOptIn);
+        setSmsPhone(loadedPhone);
+        setSmsOptIn(loadedOptIn);
+        smsPrefsRef.current = { smsOptIn: loadedOptIn, smsPhone: loadedPhone };
+      })
+      .catch(() => {
+        // ignore if profile hasn't been saved yet
+      })
+      .finally(() => {
+        if (!cancelled) setProfileLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const saveSmsPreferences = async () => {
+    if (!user) {
+      toast.error('Please sign in to save SMS preferences.');
+      return;
+    }
+    const trimmed = smsPhone.trim();
+    if (trimmed && !isValidE164Client(trimmed)) {
+      toast.error('Enter phone number in E.164 format (e.g., +919876543210).');
+      return;
+    }
+    if (smsOptIn && !trimmed) {
+      toast.error('A valid E.164 phone number is required to enable SMS alerts.');
+      return;
+    }
+    setSavingSmsPrefs(true);
+    try {
+      const token = await user.getIdToken();
+      await axios.put(
+        `${API_URL}/farmer/profile`,
+        {
+          name: profile?.name || user.displayName || 'Farmer',
+          preferredLanguage: language === 'te' || language === 'hi' ? language : 'en',
+          activeCrop: crop,
+          sowingDate: sowingDate || '',
+          ...(lat !== null && lon !== null ? { location: { lat, lon, name: locationName } } : {}),
+          phone: trimmed,
+          smsOptIn,
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(smsOptIn ? 'SMS opt-in preferences saved' : 'SMS alerts disabled');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Could not save SMS preferences.');
+    } finally {
+      setSavingSmsPrefs(false);
+    }
+  };
 
   const enableBrowserPush = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -175,94 +298,87 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     setStorageNotice(null);
 
     try {
-      const res = await axios.post(`${API_URL}/alerts/evaluate`, {
-        lat,
-        lon,
-        locationName,
-        crop,
-        sowingDate,
-        growthStage,
-        acreage,
-        soil,
-        weather,
-        language,
-      });
-
-      setSmsConfigured(Boolean(res.data?.smsConfigured));
-      const evaluated: AlertItem[] = res.data?.alerts || [];
       const nowMs = Date.now();
 
       if (user) {
-        try {
-          const token = await user.getIdToken();
-          await axios
-            .put(
-              `${API_URL}/farmer/profile`,
-              {
-                name: profile?.name || user.displayName || 'Farmer',
-                preferredLanguage: language === 'te' || language === 'hi' ? language : 'en',
-                activeCrop: crop,
-                sowingDate: sowingDate || '',
-                ...(lat !== null && lon !== null ? { location: { lat, lon, name: locationName } } : {}),
-              },
-              { headers: { Authorization: `Bearer ${token}` } }
-            )
-            .catch(() => {
-              // Non-blocking if backend Firebase Admin credentials are absent in local dev
-            });
-        } catch {
-          // ignore token retrieval errors
+        const token = await user.getIdToken();
+        if (!token) {
+          throw new Error('Authentication token unavailable. Please sign in again.');
         }
-      }
+        const authHeaders = { headers: { Authorization: `Bearer ${token}` } };
 
-      if (user) {
-        try {
-          const alertsCol = collection(db, 'users', user.uid, 'alerts');
-          const snap = await getDocs(alertsCol);
-          const existingMap = new Map<string, AlertItem>();
-          snap.forEach((d) => {
-            existingMap.set(d.id, { ...(d.data() as AlertItem), id: d.id });
+        // Sync farmer profile preferences first (non-blocking if optional fields are incomplete)
+        await axios
+          .put(
+            `${API_URL}/farmer/profile`,
+            {
+              name: profile?.name || user.displayName || 'Farmer',
+              preferredLanguage: language === 'te' || language === 'hi' ? language : 'en',
+              activeCrop: crop,
+              sowingDate: sowingDate || '',
+              ...(lat !== null && lon !== null ? { location: { lat, lon, name: locationName } } : {}),
+            },
+            authHeaders
+          )
+          .catch(() => {
+            // Profile sync is best-effort; alert evaluation/persistence below is authoritative
           });
 
-          const batch = writeBatch(db);
-          let hasBatchWrites = false;
+        // Evaluate & persist alerts through the authenticated backend API
+        const currentSms = smsPrefsRef.current;
+        const evalRes = await axios.post(
+          `${API_URL}/farmer/alerts/evaluate`,
+          {
+            lat,
+            lon,
+            locationName,
+            crop,
+            sowingDate,
+            growthStage,
+            acreage,
+            soil,
+            weather,
+            language,
+            deliverExternal: Boolean(currentSms.smsOptIn && isValidE164Client(currentSms.smsPhone)),
+          },
+          authHeaders
+        );
+        setSmsConfigured(Boolean(evalRes.data?.smsConfigured));
 
-          // Archive any expired alerts in Firestore
-          existingMap.forEach((existing, id) => {
-            if (!existing.archived && isExpired(existing.expiresAt, nowMs)) {
-              const updated = { ...existing, archived: true };
-              existingMap.set(id, updated);
-              batch.update(doc(db, 'users', user.uid, 'alerts', id), { archived: true });
-              hasBatchWrites = true;
-            }
-          });
+        // Retrieve persisted 30-day alerts from backend Firestore API
+        const persistedRes = await axios.get(`${API_URL}/farmer/alerts`, authHeaders);
+        const persistedRaw: AlertItem[] = Array.isArray(persistedRes.data?.alerts)
+          ? persistedRes.data.alerts
+          : [];
+        const persisted: AlertItem[] = persistedRaw
+          .map((item) => ({
+            ...item,
+            id: item.id || item.alertId || '',
+            description: item.description || item.message || '',
+            read: typeof item.read === 'boolean' ? item.read : item.readStatus === 'read',
+          }))
+          .filter((item) => Boolean(item.id))
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
-          // Upsert newly evaluated alerts without duplicating or resetting read state
-          for (const item of evaluated) {
-            const existing = existingMap.get(item.id);
-            if (!existing) {
-              const newDoc: AlertItem = { ...item, userId: user.uid };
-              existingMap.set(item.id, newDoc);
-              batch.set(doc(db, 'users', user.uid, 'alerts', item.id), newDoc);
-              hasBatchWrites = true;
-            }
-          }
-
-          if (hasBatchWrites) {
-            await batch.commit();
-          }
-
-          const merged = Array.from(existingMap.values()).sort(
-            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
-          );
-          setAlerts(merged);
-        } catch (fsErr: any) {
-          console.warn('Firestore alert sync failed:', fsErr?.message);
-          setStorageNotice('Firestore sync unavailable; showing evaluated in-memory alerts for this session.');
-          setAlerts(evaluated);
-        }
+        setAlerts(persisted);
       } else {
-        // Demo session: persist in sessionStorage only
+        // Unauthenticated demo session: stateless evaluation + sessionStorage only
+        const res = await axios.post(`${API_URL}/alerts/evaluate`, {
+          lat,
+          lon,
+          locationName,
+          crop,
+          sowingDate,
+          growthStage,
+          acreage,
+          soil,
+          weather,
+          language,
+        });
+
+        setSmsConfigured(Boolean(res.data?.smsConfigured));
+        const evaluated: AlertItem[] = res.data?.alerts || [];
+
         setStorageNotice('Demo session: sign in with a registered account to persist alerts in Firestore.');
         let existingMap = new Map<string, AlertItem>();
         try {
@@ -297,36 +413,48 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         setAlerts(merged);
       }
     } catch (err: any) {
-      setError(err?.response?.data?.error || 'Unable to evaluate personalized alerts.');
+      const msg =
+        err?.response?.data?.error ||
+        err?.message ||
+        'Unable to sync personalized alerts with Firestore.';
+      setError(msg);
+      if (user) {
+        setStorageNotice('Firestore persistence error: alerts could not be synced from the backend.');
+        setAlerts([]);
+      }
     } finally {
       setLoading(false);
     }
-  }, [user, lat, lon, locationName, crop, growthStage, acreage, soil, weather]);
+  }, [user, profile?.name, lat, lon, locationName, crop, sowingDate, growthStage, acreage, soil, weather, language]);
 
   useEffect(() => {
+    if (!profileLoaded) return;
     void syncAlerts();
-  }, [syncAlerts]);
+  }, [profileLoaded, syncAlerts]);
 
   const markAsRead = async (alertId: string) => {
-    setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, read: true } : a)));
-
     if (user) {
       try {
-        await updateDoc(doc(db, 'users', user.uid, 'alerts', alertId), { read: true });
-      } catch {
-        try {
-          const target = alerts.find((a) => a.id === alertId);
-          if (target) {
-            await setDoc(doc(db, 'users', user.uid, 'alerts', alertId), { ...target, read: true }, { merge: true });
-          }
-        } catch (err: any) {
-          toast.error('Could not save read status to Firestore.');
-          console.warn('Firestore markAsRead error:', err?.message);
+        const token = await user.getIdToken();
+        if (!token) {
+          toast.error('Authentication token unavailable. Please sign in again.');
+          return;
         }
+        await axios.patch(
+          `${API_URL}/farmer/alerts/${encodeURIComponent(alertId)}/read`,
+          { read: true },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        setAlerts((prev) =>
+          prev.map((a) => (a.id === alertId ? { ...a, read: true, readStatus: 'read' } : a))
+        );
+      } catch (err: any) {
+        toast.error(err?.response?.data?.error || 'Could not save read status.');
       }
     } else {
+      const updated = alerts.map((a) => (a.id === alertId ? { ...a, read: true, readStatus: 'read' as const } : a));
+      setAlerts(updated);
       try {
-        const updated = alerts.map((a) => (a.id === alertId ? { ...a, read: true } : a));
         sessionStorage.setItem('kisan_demo_alerts', JSON.stringify(updated));
       } catch {
         // ignore
@@ -338,23 +466,57 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     const unreadActive = activeAlerts.filter((a) => !a.read);
     if (unreadActive.length === 0) return;
 
-    const unreadIds = new Set(unreadActive.map((a) => a.id));
-    const nextAlerts = alerts.map((a) => (unreadIds.has(a.id) ? { ...a, read: true } : a));
-    setAlerts(nextAlerts);
-
     if (user) {
       try {
-        const batch = writeBatch(db);
-        for (const item of unreadActive) {
-          batch.update(doc(db, 'users', user.uid, 'alerts', item.id), { read: true });
+        const token = await user.getIdToken();
+        if (!token) {
+          toast.error('Authentication token unavailable. Please sign in again.');
+          return;
         }
-        await batch.commit();
-        toast.success('All active alerts marked as read');
+        const results = await Promise.allSettled(
+          unreadActive.map((item) =>
+            axios
+              .patch(
+                `${API_URL}/farmer/alerts/${encodeURIComponent(item.id)}/read`,
+                { read: true },
+                { headers: { Authorization: `Bearer ${token}` } }
+              )
+              .then(() => item.id)
+          )
+        );
+
+        const succeededIds = new Set<string>();
+        let failedCount = 0;
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            succeededIds.add(r.value);
+          } else {
+            failedCount += 1;
+          }
+        }
+
+        if (succeededIds.size > 0) {
+          setAlerts((prev) =>
+            prev.map((a) =>
+              succeededIds.has(a.id) ? { ...a, read: true, readStatus: 'read' } : a
+            )
+          );
+        }
+
+        if (failedCount > 0) {
+          toast.error(`Failed to mark ${failedCount} alert(s) as read.`);
+        } else {
+          toast.success('All active alerts marked as read');
+        }
       } catch (err: any) {
-        toast.error('Could not update all alerts in Firestore.');
-        console.warn('Firestore markAllAsRead error:', err?.message);
+        toast.error(err?.response?.data?.error || 'Could not update all alerts.');
       }
     } else {
+      const unreadIds = new Set(unreadActive.map((a) => a.id));
+      const nextAlerts = alerts.map((a) =>
+        unreadIds.has(a.id) ? { ...a, read: true, readStatus: 'read' as const } : a
+      );
+      setAlerts(nextAlerts);
       try {
         sessionStorage.setItem('kisan_demo_alerts', JSON.stringify(nextAlerts));
       } catch {
@@ -452,6 +614,39 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
           )}
         </div>
       </div>
+
+      {/* SMS Preferences (signed-in farmers) */}
+      {user && (
+        <div className="rounded-xl border border-[#E5E9E5] bg-[#F7F8F6] p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 text-xs text-[#252B27] font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={smsOptIn}
+                onChange={(e) => setSmsOptIn(e.target.checked)}
+                className="rounded border-[#E5E9E5] text-[#245C45] focus:ring-[#245C45]"
+              />
+              Receive SMS alerts (Critical &amp; Warning)
+            </label>
+            <input
+              type="tel"
+              value={smsPhone}
+              onChange={(e) => setSmsPhone(e.target.value)}
+              placeholder="+919876543210"
+              aria-label="Farmer E.164 phone number"
+              className="bg-white border border-[#E5E9E5] rounded-lg px-3 py-1.5 text-xs text-[#252B27] w-44 focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void saveSmsPreferences()}
+            disabled={savingSmsPrefs}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors disabled:opacity-50"
+          >
+            {savingSmsPrefs ? 'Saving…' : 'Save SMS Settings'}
+          </button>
+        </div>
+      )}
 
       {/* Storage / Session Notice */}
       {storageNotice && (
@@ -625,7 +820,13 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 : 'Not enabled (click Enable Push)'}
         </span>
         <span>
-          SMS (Twilio): {smsConfigured ? 'Configured on server' : 'Unavailable (Twilio credentials not set)'}
+          SMS (Twilio):{' '}
+          {getSmsFooterStatusText({
+            smsConfigured,
+            isSignedIn: Boolean(user),
+            smsOptIn,
+            alerts,
+          })}
         </span>
       </div>
     </div>

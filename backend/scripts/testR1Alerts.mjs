@@ -7,7 +7,17 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 process.env.VERCEL = '1';
 
-const { evaluatePersonalizedAlerts } = require('../dist/services/alertEngine');
+// Clear Twilio env vars BEFORE importing controllers so tests never hit live Twilio
+const origSid = process.env.TWILIO_ACCOUNT_SID;
+const origTok = process.env.TWILIO_AUTH_TOKEN;
+const origPhone = process.env.TWILIO_PHONE_NUMBER;
+const origCron = process.env.CRON_SECRET;
+process.env.TWILIO_ACCOUNT_SID = '';
+process.env.TWILIO_AUTH_TOKEN = '';
+process.env.TWILIO_PHONE_NUMBER = '';
+process.env.CRON_SECRET = 'super-secret-cron-token-123';
+
+const { evaluatePersonalizedAlerts, getLocalCalendarDate } = require('../dist/services/alertEngine');
 const { filterAndCleanup30DayAlerts } = require('../dist/controllers/farmerController');
 const { deliverSmsNotification, deliverPushToFarmer, isValidE164Phone } = require('../dist/services/notificationService');
 const firebaseCfg = require('../dist/config/firebase');
@@ -53,6 +63,34 @@ assert.ok(riceRainAlerts.some((a) => a.id.includes('weather-rain')), 'Expected h
 assert.ok(riceRainAlerts.some((a) => a.id.includes('weather-heat')), 'Expected high temperature alert');
 assert.ok(riceRainAlerts.some((a) => a.id.includes('weather-wind')), 'Expected strong wind alert');
 assert.ok(!riceRainAlerts.some((a) => a.category === 'irrigation'), 'Expected irrigation alert suppressed when rain expected');
+
+// 1b. Asia/Kolkata local calendar date across 00:00 UTC (05:30 IST) rollover
+const beforeUtcMidnight = new Date('2026-12-18T20:47:37.850Z'); // 2026-12-19 02:17:37 IST
+const afterUtcMidnight = new Date('2026-12-19T01:21:05.834Z');  // 2026-12-19 06:51:05 IST
+assert.equal(getLocalCalendarDate(beforeUtcMidnight), '2026-12-19');
+assert.equal(getLocalCalendarDate(afterUtcMidnight), '2026-12-19');
+const blastBefore = evaluatePersonalizedAlerts({
+  farmerId: 'farmer_a',
+  farmId: 'default',
+  now: beforeUtcMidnight,
+  lat: 17.215,
+  lon: 82.011,
+  cropName: 'Rice',
+  growthStage: 'flowering',
+  weather: { ...rainWeather, current: { ...rainWeather.current, humidity: 92 } },
+}).find((a) => a.id.startsWith('disease-rice-blast-'));
+const blastAfter = evaluatePersonalizedAlerts({
+  farmerId: 'farmer_a',
+  farmId: 'default',
+  now: afterUtcMidnight,
+  lat: 17.215,
+  lon: 82.011,
+  cropName: 'Rice',
+  growthStage: 'flowering',
+  weather: { ...rainWeather, current: { ...rainWeather.current, humidity: 94 } },
+}).find((a) => a.id.startsWith('disease-rice-blast-'));
+assert.equal(blastBefore.alertId, 'disease-rice-blast-default-flowering-2026-12-19');
+assert.equal(blastAfter.alertId, blastBefore.alertId, 'Same IST day must produce identical Rice Blast alertId');
 
 // 2. Demo weather must NEVER produce verified_external weather or pest alerts
 const demoWeatherAlerts = evaluatePersonalizedAlerts({
@@ -129,15 +167,6 @@ assert.ok(/[\u0900-\u097F]/.test(hiAlerts[0].title) && /[\u0900-\u097F]/.test(hi
 assert.equal(isValidE164Phone('+919876543210'), true);
 assert.equal(isValidE164Phone('9876543210'), false);
 assert.equal(isValidE164Phone('invalid'), false);
-
-const origSid = process.env.TWILIO_ACCOUNT_SID;
-const origTok = process.env.TWILIO_AUTH_TOKEN;
-const origPhone = process.env.TWILIO_PHONE_NUMBER;
-const origCron = process.env.CRON_SECRET;
-process.env.TWILIO_ACCOUNT_SID = '';
-process.env.TWILIO_AUTH_TOKEN = '';
-process.env.TWILIO_PHONE_NUMBER = '';
-process.env.CRON_SECRET = 'super-secret-cron-token-123';
 
 const smsInvalid = await deliverSmsNotification('9876543210', 'Test', 'Body');
 assert.equal(smsInvalid.delivered, false);
@@ -422,6 +451,186 @@ try {
   });
   assert.equal(sms503.status, 503);
   assert.equal((await sms503.json()).delivered, false);
+
+  // Farmer SMS opt-in, E.164 validation, severity filter, deduplication & mocked Twilio failure
+  // 1. Invalid phone rejected on profile save
+  assert.equal(
+    (
+      await fetch(`${base}/api/farmer/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+        body: JSON.stringify({
+          name: 'Sita',
+          preferredLanguage: 'en',
+          activeCrop: 'Rice',
+          phone: '9876543210',
+          smsOptIn: true,
+        }),
+      })
+    ).status,
+    400
+  );
+  // 2. smsOptIn: true without phone rejected
+  assert.equal(
+    (
+      await fetch(`${base}/api/farmer/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+        body: JSON.stringify({
+          name: 'Sita',
+          preferredLanguage: 'en',
+          activeCrop: 'Rice',
+          phone: '',
+          smsOptIn: true,
+        }),
+      })
+    ).status,
+    400
+  );
+
+  // 3. opt-in false with deliverExternal: true -> SMS not sent, smsConfigured: false
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      name: 'Sita',
+      preferredLanguage: 'en',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: false,
+    }),
+  });
+  const evalNoOptIn = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ soil: { moisture: 20 }, weather: dryWeather, deliverExternal: true }),
+  }).then((r) => r.json());
+  assert.equal(evalNoOptIn.smsConfigured, false);
+  const irrNoOptIn = evalNoOptIn.evaluated.find((a) => a.category === 'irrigation');
+  assert.equal(irrNoOptIn.deliveryStatus.sms, 'unavailable');
+
+  // 4. opt-in true + mocked Twilio -> sends ONLY for warning/critical, NOT info, and deduplicates
+  let twilioCalls = 0;
+  let twilioShouldFail = false;
+  const twilioModule = require('twilio');
+  const origTwilioExport = require.cache[require.resolve('twilio')].exports;
+  require.cache[require.resolve('twilio')].exports = () => ({
+    messages: {
+      create: async () => {
+        twilioCalls += 1;
+        if (twilioShouldFail) throw new Error('Simulated Twilio 500');
+        return { sid: 'SM_MOCK_123' };
+      },
+    },
+  });
+  process.env.TWILIO_ACCOUNT_SID = 'AC00000000000000000000000000000000';
+  process.env.TWILIO_AUTH_TOKEN = 'test-auth-token';
+  process.env.TWILIO_PHONE_NUMBER = '+15005550006';
+
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      name: 'Sita',
+      preferredLanguage: 'en',
+      activeCrop: 'Maize',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const evalOptIn = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ soil: { moisture: 20 }, weather: rainWeather, deliverExternal: true }),
+  }).then((r) => r.json());
+  assert.equal(evalOptIn.smsConfigured, true);
+  assert.ok(twilioCalls > 0, 'Expected mocked Twilio calls for warning/critical alerts');
+  const callsAfterFirst = twilioCalls;
+  // Info-level crop_activity alert must NOT trigger SMS
+  const infoActivity = evalOptIn.evaluated.find((a) => a.category === 'crop_activity');
+  assert.equal(infoActivity.severity, 'info');
+  assert.equal(infoActivity.deliveryStatus.sms, 'pending');
+  // Warning/critical weather alert must show sent
+  const heatAlert = evalOptIn.evaluated.find((a) => a.id.includes('weather-heat'));
+  assert.equal(heatAlert.deliveryStatus.sms, 'sent');
+
+  // Re-evaluating same alerts (even after opt-in or omitted deliverExternal) must deduplicate and NOT send retroactive/duplicate SMS
+  const evalDupSms = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ soil: { moisture: 20 }, weather: rainWeather }),
+  }).then((r) => r.json());
+  assert.equal(evalDupSms.createdCount, 0);
+  assert.equal(twilioCalls, callsAfterFirst, 'Existing/duplicate alert must not send retroactive or duplicate SMS');
+
+  // Existing alert created BEFORE opt-in must NOT trigger retroactive SMS when opt-in is later enabled
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({
+      farmId: 'pre_optin_farm',
+      name: 'Ravi',
+      preferredLanguage: 'en',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Peddapuram' },
+      phone: '+919876543210',
+      smsOptIn: false,
+    }),
+  });
+  await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({ farmId: 'pre_optin_farm', soil: { moisture: 20 }, weather: rainWeather }),
+  });
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({
+      farmId: 'pre_optin_farm',
+      name: 'Ravi',
+      preferredLanguage: 'en',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Peddapuram' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const callsBeforeRetro = twilioCalls;
+  const evalRetro = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({ farmId: 'pre_optin_farm', soil: { moisture: 20 }, weather: rainWeather, deliverExternal: true }),
+  }).then((r) => r.json());
+  assert.equal(evalRetro.createdCount, 0);
+  assert.equal(twilioCalls, callsBeforeRetro, 'Existing pre-opt-in alert must not trigger retroactive SMS');
+
+  // 5. Mocked Twilio failure -> deliveryStatus.sms === 'failed'
+  twilioShouldFail = true;
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({
+      farmId: 'farm_fail_sms',
+      name: 'Sita',
+      preferredLanguage: 'en',
+      activeCrop: 'Maize',
+      location: { lat: 17.215, lon: 82.011, name: 'Kakinada' },
+      phone: '+919876543210',
+      smsOptIn: true,
+    }),
+  });
+  const evalFailSms = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ farmId: 'farm_fail_sms', soil: { moisture: 20 }, weather: rainWeather, deliverExternal: true }),
+  }).then((r) => r.json());
+  const failedHeat = evalFailSms.evaluated.find((a) => a.id.includes('weather-heat'));
+  assert.equal(failedHeat.deliveryStatus.sms, 'failed');
+
+  require.cache[require.resolve('twilio')].exports = origTwilioExport;
+  void twilioModule;
 
   console.log('ALL R1 SECURITY & FUNCTIONAL AUDIT TESTS PASSED');
 } finally {

@@ -49,6 +49,7 @@ export interface AlertEvaluationInput {
   farmerId?: string;
   farmId?: string;
   language?: string;
+  now?: Date;
   lat?: number | null;
   lon?: number | null;
   locationName?: string;
@@ -93,6 +94,24 @@ const normalizeLang = (lang?: string): SupportedAlertLanguage => {
 const addDaysIso = (base: Date, days: number): string =>
   new Date(base.getTime() + days * 24 * 3600 * 1000).toISOString();
 
+export const DEFAULT_ALERT_TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Formats a Date into YYYY-MM-DD in the farmer's local timezone (default Asia/Kolkata)
+ * so evaluations before and after 00:00 UTC (05:30 IST) share the same local calendar day.
+ */
+export const getLocalCalendarDate = (
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_ALERT_TIMEZONE
+): string => {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+};
+
 const pickLocalized = (
   lang: SupportedAlertLanguage,
   en: string,
@@ -101,7 +120,8 @@ const pickLocalized = (
 ): string => (lang === 'te' ? te : lang === 'hi' ? hi : en);
 
 export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): PersonalizedAlert[] => {
-  const now = new Date();
+  const now = input.now instanceof Date && !Number.isNaN(input.now.getTime()) ? input.now : new Date();
+  const localDate = getLocalCalendarDate(now);
   const createdAt = now.toISOString();
   const expiresAt = addDaysIso(now, 30); // 30-day alert history retention
   const lang = normalizeLang(input.language);
@@ -172,7 +192,7 @@ export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): Persona
   if (isDemoWeather) {
     alerts.push(
       makeAlert({
-        id: `weather-demo-notice-${farmId}-${now.toISOString().slice(0, 10)}`,
+        id: `weather-demo-notice-${farmId}-${localDate}`,
         title: pickLocalized(
           lang,
           '[DEMO] Live Weather Feed Unavailable',
@@ -239,7 +259,7 @@ export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): Persona
   if (hasCoords && typeof currentWeather?.temp === 'number' && currentWeather.temp >= 38) {
     alerts.push(
       makeAlert({
-        id: `weather-heat-${farmId}-${locKey}-${now.toISOString().slice(0, 10)}`,
+        id: `weather-heat-${farmId}-${locKey}-${localDate}`,
         title: pickLocalized(
           lang,
           `High Temperature Advisory (${currentWeather.temp.toFixed(1)}°C)`,
@@ -272,7 +292,7 @@ export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): Persona
   if (hasCoords && typeof currentWeather?.wind_speed === 'number' && currentWeather.wind_speed >= 10) {
     alerts.push(
       makeAlert({
-        id: `weather-wind-${farmId}-${locKey}-${now.toISOString().slice(0, 10)}`,
+        id: `weather-wind-${farmId}-${locKey}-${localDate}`,
         title: pickLocalized(
           lang,
           `Strong Wind Warning (${currentWeather.wind_speed.toFixed(1)} m/s)`,
@@ -320,7 +340,7 @@ export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): Persona
       if (pest.isHostCropMatch && (pest.riskLevel === 'High' || pest.riskLevel === 'Moderate')) {
         alerts.push(
           makeAlert({
-            id: `pest-dd-${farmId}-${pest.pestId}-${now.toISOString().slice(0, 10)}`,
+            id: `pest-dd-${farmId}-${pest.pestId}-${localDate}`,
             title: pickLocalized(
               lang,
               `Forecast Pest Risk: ${pest.pestName} (${pest.riskLevel})`,
@@ -361,7 +381,7 @@ export const evaluatePersonalizedAlerts = (input: AlertEvaluationInput): Persona
   ) {
     alerts.push(
       makeAlert({
-        id: `disease-rice-blast-${farmId}-${stageInfo.stageId}-${now.toISOString().slice(0, 10)}`,
+        id: `disease-rice-blast-${farmId}-${stageInfo.stageId}-${localDate}`,
         title: pickLocalized(
           lang,
           'Rice Blast Humidity Watch',

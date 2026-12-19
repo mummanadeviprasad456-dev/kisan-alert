@@ -3,7 +3,7 @@ import axios from 'axios';
 import { db } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { evaluatePersonalizedAlerts, PersonalizedAlert } from '../services/alertEngine';
-import { deliverPushToFarmer, deliverSmsNotification } from '../services/notificationService';
+import { deliverPushToFarmer, deliverSmsNotification, isValidE164Phone } from '../services/notificationService';
 
 const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
 const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
@@ -115,8 +115,23 @@ export const upsertFarmerProfile = async (req: AuthenticatedRequest, res: Respon
     const farmId = sanitizeFarmId(rawFarmId);
     const farmDocId = `${uid}_${farmId}`;
     const existingFarm = await db.collection('farms').doc(farmDocId).get();
-    if (existingFarm.exists && existingFarm.data()?.farmerId !== uid) {
+    const existingData = existingFarm.exists ? existingFarm.data() : null;
+    if (existingData && existingData.farmerId !== uid) {
       return res.status(403).json({ error: 'Access denied to requested farm.' });
+    }
+
+    const cleanedPhone =
+      phone !== undefined
+        ? (typeof phone === 'string' ? phone.trim() : '')
+        : (typeof existingData?.phone === 'string' ? existingData.phone : '');
+    if (cleanedPhone && !isValidE164Phone(cleanedPhone)) {
+      return res.status(400).json({ error: 'Phone number must be in valid E.164 format (e.g., +919876543210).' });
+    }
+
+    const optIn =
+      smsOptIn !== undefined ? Boolean(smsOptIn) : Boolean(existingData?.smsOptIn);
+    if (optIn && !cleanedPhone) {
+      return res.status(400).json({ error: 'A valid E.164 phone number is required to enable SMS alerts.' });
     }
 
     const nowIso = new Date().toISOString();
@@ -128,8 +143,8 @@ export const upsertFarmerProfile = async (req: AuthenticatedRequest, res: Respon
       location: parsedLocation,
       activeCrop: activeCrop.trim(),
       sowingDate: typeof sowingDate === 'string' ? sowingDate.trim() : '',
-      phone: typeof phone === 'string' ? phone.trim() : '',
-      smsOptIn: Boolean(smsOptIn),
+      phone: cleanedPhone,
+      smsOptIn: Boolean(optIn && cleanedPhone),
       updatedAt: nowIso,
     };
 
@@ -273,11 +288,11 @@ export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, 
         continue; // Idempotent: do not duplicate alerts or re-deliver
       }
 
-      if (deliverExternal && (alert.severity === 'critical' || alert.severity === 'warning')) {
+      if (deliverExternal !== false && (alert.severity === 'critical' || alert.severity === 'warning')) {
         const pushRes = await deliverPushToFarmer(uid, alert.title, alert.message, alert.alertId);
         alert.deliveryStatus.push = pushRes.status;
 
-        if (farmData?.smsOptIn && farmData?.phone) {
+        if (farmData?.smsOptIn === true && isValidE164Phone(farmData?.phone)) {
           const smsRes = await deliverSmsNotification(farmData.phone, alert.title, alert.message);
           alert.deliveryStatus.sms = smsRes.status;
         } else {
@@ -289,10 +304,17 @@ export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, 
       createdAlerts.push(alert);
     }
 
+    const smsConfigured = Boolean(
+      process.env.TWILIO_ACCOUNT_SID &&
+      process.env.TWILIO_AUTH_TOKEN &&
+      process.env.TWILIO_PHONE_NUMBER
+    );
+
     return res.json({
       evaluated,
       createdCount: createdAlerts.length,
       deduplicatedCount: evaluated.length - createdAlerts.length,
+      smsConfigured,
       evaluatedAt: new Date().toISOString(),
     });
   } catch (err: any) {
