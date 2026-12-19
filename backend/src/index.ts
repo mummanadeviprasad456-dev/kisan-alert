@@ -17,8 +17,22 @@ const allowedOrigins = [
   'http://127.0.0.1:5173',
 ].filter(Boolean) as string[];
 
+const LOCAL_LAN_ORIGIN_REGEX =
+  /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}):5173$/;
+
 app.use(cors({
-  origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    if (
+      !process.env.VERCEL &&
+      process.env.NODE_ENV !== 'production' &&
+      LOCAL_LAN_ORIGIN_REGEX.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origin not allowed by CORS'));
+  },
   credentials: true,
 }));
 app.use(express.json({ limit: '10mb' }));
@@ -57,11 +71,11 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 // ─── Start Server ────────────────────────────────────────────────
 if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
+  app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`
     🌾 ════════════════════════════════════════════
        Kisan Alert API Server
-       Running on http://localhost:${PORT}
+       Running on http://0.0.0.0:${PORT} (localhost:${PORT})
        Health: http://localhost:${PORT}/api/health
     🌾 ════════════════════════════════════════════
     `);

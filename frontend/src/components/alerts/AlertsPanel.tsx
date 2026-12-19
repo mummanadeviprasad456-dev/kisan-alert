@@ -408,6 +408,12 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
     setStorageNotice(null);
 
     try {
+      if (import.meta.env.PROD && import.meta.env.VITE_ENABLE_LOCAL_ALERTS !== 'true') {
+        setAlerts([]);
+        setStorageNotice('Personalized alerts are enabled only in the local development environment.');
+        return;
+      }
+
       const nowMs = Date.now();
 
       if (user) {
@@ -472,24 +478,10 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
         setAlerts(persisted);
       } else {
-        // Unauthenticated demo session: stateless evaluation + sessionStorage only
-        const res = await axios.post(`${API_URL}/alerts/evaluate`, {
-          lat,
-          lon,
-          locationName,
-          crop,
-          sowingDate,
-          growthStage,
-          acreage,
-          soil,
-          weather,
-          language,
-        });
-
-        setSmsConfigured(Boolean(res.data?.smsConfigured));
-        const evaluated: AlertItem[] = res.data?.alerts || [];
-
-        setStorageNotice('Demo session: sign in with a registered account to persist alerts in Firestore.');
+        // Unauthenticated demo session: no protected API calls, deterministic local demo state only
+        setSmsConfigured(false);
+        const evaluated: AlertItem[] = [];
+        setStorageNotice('Demo Mode — Sign in for live AI & farm data');
         let existingMap = new Map<string, AlertItem>();
         try {
           const raw = sessionStorage.getItem('kisan_demo_alerts');
@@ -523,6 +515,11 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         setAlerts(merged);
       }
     } catch (err: any) {
+      if (err?.response?.data?.alertsDisabledInProduction) {
+        setAlerts([]);
+        setStorageNotice('Personalized alerts are enabled only in the local development environment.');
+        return;
+      }
       const msg =
         err?.response?.data?.error ||
         err?.message ||
@@ -672,20 +669,20 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
   }, [viewTab, activeAlerts, historyAlerts, categoryFilter, severityFilter, uiLang]);
 
   return (
-    <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs space-y-4">
+    <div className="liquid-glass rounded-[28px] p-5 sm:p-6 space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E5E9E5]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-black/[0.06]">
         <div>
-          <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+          <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
             <Bell size={17} className="text-[#245C45]" />
             {ui.heading}
             {unreadCount > 0 && (
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#245C45] text-white">
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#245C45] text-white shadow-xs">
                 {unreadCount} {ui.unread}
               </span>
             )}
           </h3>
-          <p className="text-xs text-[#788078] mt-0.5">
+          <p className="text-xs text-[#5C665E] mt-0.5">
             {ui.personalizedFor} <strong>{translateUiCrop(crop, uiLang)}</strong> ({translateUiStage(growthStage, uiLang)})
             {lat !== null && lon !== null ? ` • ${ui.locationLabel}: ${locationName || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}` : ` • ${ui.locationNotSet}`}
           </p>
@@ -696,7 +693,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             aria-label="Alert language"
             value={language}
             onChange={(e) => setLanguage(e.target.value as 'en' | 'te' | 'hi')}
-            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+            className="bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-full px-3 py-1.5 text-xs text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
           >
             <option value="en">English</option>
             <option value="te">తెలుగు (Telugu)</option>
@@ -706,7 +703,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             type="button"
             disabled={pushBusy}
             onClick={() => void (fcmRegistered ? disableBrowserPush() : enableBrowserPush())}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#EDF3F0] hover:bg-[#245C45] hover:text-white border border-[#245C45]/20 text-[#245C45] transition-colors disabled:opacity-50"
+            className="ios-pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/12 hover:bg-[#245C45] hover:text-white border border-emerald-500/20 text-[#1D4B38] transition-all disabled:opacity-50"
           >
             <Bell size={13} />
             {fcmRegistered ? ui.disablePush : ui.enablePush}
@@ -715,7 +712,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             type="button"
             onClick={() => void syncAlerts()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#252B27] transition-colors disabled:opacity-50"
+            className="ios-pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/70 hover:bg-white border border-black/[0.08] text-[#1A201C] transition-all disabled:opacity-50"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             {ui.refresh}
@@ -724,7 +721,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             <button
               type="button"
               onClick={() => void markAllAsRead()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors"
+              className="ios-pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#245C45] hover:bg-[#1D4B38] text-white shadow-xs transition-all"
             >
               <CheckCheck size={13} />
               {ui.markAllRead}
@@ -735,14 +732,14 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
       {/* SMS Preferences (signed-in farmers) */}
       {user && (
-        <div className="rounded-xl border border-[#E5E9E5] bg-[#F7F8F6] p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="liquid-glass-subtle rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-[#252B27] font-medium cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-[#1A201C] font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={smsOptIn}
                 onChange={(e) => setSmsOptIn(e.target.checked)}
-                className="rounded border-[#E5E9E5] text-[#245C45] focus:ring-[#245C45]"
+                className="rounded border-black/15 text-[#245C45] focus:ring-[#245C45]"
               />
               {ui.receiveSms}
             </label>
@@ -752,14 +749,14 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
               onChange={(e) => setSmsPhone(e.target.value)}
               placeholder="+919876543210"
               aria-label="Farmer E.164 phone number"
-              className="bg-white border border-[#E5E9E5] rounded-lg px-3 py-1.5 text-xs text-[#252B27] w-44 focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+              className="bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-full px-3.5 py-1.5 text-xs text-[#1A201C] w-44 focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
             />
           </div>
           <button
             type="button"
             onClick={() => void saveSmsPreferences()}
             disabled={savingSmsPrefs}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors disabled:opacity-50"
+            className="ios-pressable px-4 py-1.5 rounded-full text-xs font-semibold bg-[#245C45] hover:bg-[#1D4B38] text-white transition-all disabled:opacity-50"
           >
             {savingSmsPrefs ? ui.saving : ui.saveSms}
           </button>
@@ -783,14 +780,14 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
       {/* Tabs + Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-1">
+        <div className="flex gap-1 bg-black/[0.04] rounded-full p-1">
           <button
             type="button"
             onClick={() => setViewTab('active')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`ios-pressable px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
               viewTab === 'active'
-                ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]'
-                : 'text-[#788078] hover:text-[#252B27]'
+                ? 'bg-white text-[#1D4B38] shadow-xs'
+                : 'text-[#5C665E] hover:text-[#1A201C]'
             }`}
           >
             {ui.activeAlerts} ({activeAlerts.length})
@@ -798,10 +795,10 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
           <button
             type="button"
             onClick={() => setViewTab('history')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1 ${
+            className={`ios-pressable px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1 ${
               viewTab === 'history'
-                ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]'
-                : 'text-[#788078] hover:text-[#252B27]'
+                ? 'bg-white text-[#1D4B38] shadow-xs'
+                : 'text-[#5C665E] hover:text-[#1A201C]'
             }`}
           >
             <Archive size={12} />
@@ -810,12 +807,12 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Filter size={13} className="text-[#788078]" />
+          <Filter size={13} className="text-[#5C665E]" />
           <select
             aria-label="Category filter"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+            className="bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-full px-3 py-1.5 text-xs text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
           >
             <option value="all">{ui.allCategories}</option>
             {Object.entries(categoryLabels).map(([key, label]) => (
@@ -827,7 +824,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
             aria-label="Severity filter"
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
-            className="bg-white border border-[#E5E9E5] rounded-lg px-2.5 py-1.5 text-xs text-[#252B27] focus:outline-none focus:ring-2 focus:ring-[#245C45]/20"
+            className="bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-full px-3 py-1.5 text-xs text-[#1A201C] focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
           >
             <option value="all">{ui.allSeverities}</option>
             <option value="critical">{severityLabels.critical}</option>
@@ -837,19 +834,19 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
         </div>
       </div>
 
-      {/* Alert List */}
+      {/* Alert List (iOS Notification Center Stacked Glass Cards) */}
       {loading && alerts.length === 0 ? (
-        <div className="py-12 flex flex-col items-center justify-center text-[#788078] text-xs">
-          <div className="animate-spin h-7 w-7 border-3 border-[#E5E9E5] border-t-[#245C45] rounded-full mb-2" />
+        <div className="py-12 flex flex-col items-center justify-center text-[#5C665E] text-xs">
+          <div className="animate-spin h-7 w-7 border-3 border-black/10 border-t-[#245C45] rounded-full mb-2" />
           {ui.evaluating}
         </div>
       ) : displayedAlerts.length === 0 ? (
-        <div className="rounded-xl border border-[#E5E9E5] bg-[#F7F8F6] p-8 text-center space-y-1.5">
-          <Bell className="w-8 h-8 text-[#788078] mx-auto opacity-50" />
-          <p className="text-sm font-medium text-[#252B27]">
+        <div className="liquid-glass-subtle rounded-2xl p-8 text-center space-y-1.5">
+          <Bell className="w-8 h-8 text-[#5C665E] mx-auto opacity-50" />
+          <p className="text-sm font-semibold text-[#1A201C]">
             {viewTab === 'active' ? ui.noActiveTitle : ui.noArchivedTitle}
           </p>
-          <p className="text-xs text-[#788078]">
+          <p className="text-xs text-[#5C665E]">
             {viewTab === 'active' ? ui.noActiveDesc : ui.noArchivedDesc}
           </p>
         </div>
@@ -858,8 +855,8 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({
           {displayedAlerts.map((alert) => (
             <div
               key={alert.id}
-              className={`p-4 rounded-xl border transition-colors ${SEVERITY_STYLES[alert.severity]} ${
-                !alert.read && viewTab === 'active' ? 'ring-1 ring-[#245C45]/30' : 'opacity-90'
+              className={`ios-parallax-card p-4 rounded-2xl border backdrop-blur-md transition-all ${SEVERITY_STYLES[alert.severity]} ${
+                !alert.read && viewTab === 'active' ? 'ring-1 ring-[#245C45]/30 shadow-sm' : 'opacity-90'
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">

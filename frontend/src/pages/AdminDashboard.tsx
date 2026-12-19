@@ -33,7 +33,7 @@ const mockAlerts: Array<{
 
 const AdminDashboard: React.FC = () => {
   const { t } = useLanguage();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const path = location.pathname.split('/').pop() || 'overview';
@@ -52,6 +52,10 @@ const AdminDashboard: React.FC = () => {
   const experts = users.filter((u) => u.role === 'expert');
 
   const handleBroadcastAlert = async () => {
+    if (!user) {
+      toast.error(t('demo_mode_banner'));
+      return;
+    }
     if (!alertTitle.trim() || !alertMessage.trim()) {
       toast.error('Please fill in all fields');
       return;
@@ -64,8 +68,9 @@ const AdminDashboard: React.FC = () => {
         alertTitle,
         alertMessage,
       });
-    } catch {
-      // Mock success
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Failed to broadcast alert');
+      return;
     }
 
     setAlerts([
@@ -102,16 +107,25 @@ const AdminDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pt-2">
+      {!user && (
+        <div className="rounded-2xl border border-amber-300/60 bg-amber-500/10 backdrop-blur-md px-4 py-3 text-xs font-medium text-amber-900 flex items-center gap-2">
+          <AlertTriangle size={15} className="shrink-0 text-amber-700" />
+          <span>{t('demo_mode_banner')}</span>
+        </div>
+      )}
       {/* Header */}
-      <div className="bg-white rounded-xl border border-[#E5E9E5] p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="liquid-glass-elevated rounded-[28px] p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-[#252B27] tracking-tight">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#245C45]/80 mb-1">
+            {t('system_administration')}
+          </p>
+          <h2 className="text-2xl font-bold text-[#1A201C] tracking-tight">
             {t('welcome_admin')}, {profile?.name || 'Admin'}
           </h2>
-          <p className="text-[#788078] text-sm mt-0.5">Manage users, alerts, and system configuration</p>
+          <p className="text-[#5C665E] text-sm mt-0.5">{t('admin_subtitle')}</p>
         </div>
-        <span className="text-xs font-medium px-3 py-1 rounded-md bg-[#EDF3F0] text-[#245C45] border border-[#245C45]/20">
-          System Administration
+        <span className="text-xs font-semibold px-3.5 py-2 rounded-full bg-emerald-500/12 text-[#1D4B38] border border-emerald-500/20">
+          {t('system_administration')}
         </span>
       </div>
 
@@ -123,20 +137,20 @@ const AdminDashboard: React.FC = () => {
         <StatsCard title={t('queries_today')} value={12} icon={<Activity size={18} />} color="emerald" trend="up" trendValue="+5" />
       </div>
 
-      {/* Tab Buttons */}
-      <div className="flex flex-wrap gap-2">
+      {/* Floating Segmented Tab Capsule */}
+      <div className="liquid-glass-subtle rounded-full p-1.5 inline-flex flex-wrap gap-1.5">
         {[
-          { id: 'overview', icon: BarChart3, label: 'Overview' },
+          { id: 'overview', icon: BarChart3, label: t('overview_tab') },
           { id: 'users', icon: Users, label: t('manage_users') },
           { id: 'alerts', icon: Bell, label: t('broadcast_alert') },
         ].map((tab) => (
           <button
             key={tab.id}
             onClick={() => navigate(tab.id === 'overview' ? '/dashboard' : `/dashboard/${tab.id}`)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors border ${
+            className={`ios-pressable flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
               activeTab === tab.id
-                ? 'bg-[#245C45] text-white border-[#245C45]'
-                : 'bg-white text-[#788078] border-[#E5E9E5] hover:text-[#252B27]'
+                ? 'bg-[#245C45] text-white shadow-sm'
+                : 'text-[#5C665E] hover:text-[#1A201C] hover:bg-white/60'
             }`}
           >
             <tab.icon size={15} />
@@ -149,15 +163,15 @@ const AdminDashboard: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Recent Alerts */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-[#1A201C] mb-4 flex items-center gap-2">
               <Bell size={17} className="text-amber-700" /> Recent Alerts
             </h3>
             <div className="space-y-3">
               {alerts.slice(0, 5).map((alert) => (
-                <div key={alert.id} className={`p-3.5 rounded-lg border ${severityColors[alert.severity]}`}>
+                <div key={alert.id} className={`p-3.5 rounded-2xl border backdrop-blur-md ${severityColors[alert.severity]}`}>
                   <div className="flex items-center justify-between mb-1">
-                    <h4 className="font-medium text-sm">{alert.title}</h4>
+                    <h4 className="font-semibold text-sm">{alert.title}</h4>
                     <span className="text-[10px] uppercase font-semibold">{alert.severity}</span>
                   </div>
                   <p className="text-xs opacity-90">{alert.message}</p>
@@ -168,14 +182,14 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* User Distribution */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
             <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
               <Globe size={17} className="text-[#245C45]" /> System Overview
             </h3>
             <div className="space-y-3.5">
               <div className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3.5">
                 <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs font-medium text-[#788078]">Farmers</span>
+                  <span className="text-xs font-medium text-[#5C665E]">Farmers</span>
                   <span className="text-sm font-semibold text-[#252B27]">{farmers.length}</span>
                 </div>
                 <div className="h-2 bg-[#E5E9E5] rounded-full overflow-hidden">
@@ -184,7 +198,7 @@ const AdminDashboard: React.FC = () => {
               </div>
               <div className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3.5">
                 <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs font-medium text-[#788078]">Experts</span>
+                  <span className="text-xs font-medium text-[#5C665E]">Experts</span>
                   <span className="text-sm font-semibold text-[#252B27]">{experts.length}</span>
                 </div>
                 <div className="h-2 bg-[#E5E9E5] rounded-full overflow-hidden">
@@ -193,7 +207,7 @@ const AdminDashboard: React.FC = () => {
               </div>
               <div className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3.5">
                 <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs font-medium text-[#788078]">Active Users</span>
+                  <span className="text-xs font-medium text-[#5C665E]">Active Users</span>
                   <span className="text-sm font-semibold text-[#252B27]">{users.filter((u) => u.status === 'active').length}</span>
                 </div>
                 <div className="h-2 bg-[#E5E9E5] rounded-full overflow-hidden">
@@ -205,11 +219,11 @@ const AdminDashboard: React.FC = () => {
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div className="bg-[#EDF3F0] rounded-lg p-3.5 text-center border border-[#245C45]/15">
                   <p className="text-xl font-semibold text-[#245C45]">156</p>
-                  <p className="text-xs text-[#788078]">Total Queries</p>
+                  <p className="text-xs text-[#5C665E]">Total Queries</p>
                 </div>
                 <div className="bg-[#F7F8F6] rounded-lg p-3.5 text-center border border-[#E5E9E5]">
                   <p className="text-xl font-semibold text-[#252B27]">89%</p>
-                  <p className="text-xs text-[#788078]">Resolution Rate</p>
+                  <p className="text-xs text-[#5C665E]">Resolution Rate</p>
                 </div>
               </div>
             </div>
@@ -219,18 +233,18 @@ const AdminDashboard: React.FC = () => {
 
       {/* ─── USERS TAB ───────────────────────────────────────── */}
       {activeTab === 'users' && (
-        <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+        <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+            <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
               <Users size={17} className="text-[#245C45]" /> {t('manage_users')}
             </h3>
-            <div className="flex gap-1 bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-1">
+            <div className="flex gap-1 bg-black/[0.04] rounded-full p-1">
               {(['all', 'farmer', 'expert'] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => setUserFilter(f)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors capitalize ${
-                    userFilter === f ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]' : 'text-[#788078] hover:text-[#252B27]'
+                  className={`ios-pressable px-3.5 py-1 rounded-full text-xs font-semibold transition-all capitalize ${
+                    userFilter === f ? 'bg-white text-[#1D4B38] shadow-xs' : 'text-[#5C665E] hover:text-[#1A201C]'
                   }`}
                 >
                   {f === 'all' ? 'All' : t(f)}
@@ -304,21 +318,21 @@ const AdminDashboard: React.FC = () => {
       {activeTab === 'alerts' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Create Alert */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-[#1A201C] mb-4 flex items-center gap-2">
               <AlertTriangle size={17} className="text-amber-700" /> {t('broadcast_alert')}
             </h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">Severity</label>
+                <label className="block text-xs font-medium text-[#1A201C] mb-1.5">Severity</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['info', 'warning', 'critical'] as const).map((sev) => (
                     <button
                       key={sev}
                       type="button"
                       onClick={() => setAlertSeverity(sev)}
-                      className={`py-2 rounded-lg text-xs font-medium capitalize transition-colors border ${
-                        alertSeverity === sev ? severityColors[sev] : 'bg-[#F7F8F6] text-[#788078] border-[#E5E9E5]'
+                      className={`ios-pressable py-2 rounded-full text-xs font-semibold capitalize transition-all border ${
+                        alertSeverity === sev ? severityColors[sev] : 'bg-white/70 text-[#5C665E] border-black/[0.08]'
                       }`}
                     >
                       {sev}

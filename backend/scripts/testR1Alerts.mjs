@@ -6,6 +6,12 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 process.env.VERCEL = '1';
+const origNodeEnv = process.env.NODE_ENV;
+const origVercelEnv = process.env.VERCEL_ENV;
+const origLocalAlerts = process.env.ENABLE_LOCAL_ALERTS;
+process.env.NODE_ENV = 'development';
+process.env.VERCEL_ENV = 'development';
+process.env.ENABLE_LOCAL_ALERTS = 'true';
 
 // Clear Twilio env vars BEFORE importing controllers so tests never hit live Twilio
 const origSid = process.env.TWILIO_ACCOUNT_SID;
@@ -18,6 +24,7 @@ process.env.TWILIO_PHONE_NUMBER = '';
 process.env.CRON_SECRET = 'super-secret-cron-token-123';
 
 const { evaluatePersonalizedAlerts, getLocalCalendarDate } = require('../dist/services/alertEngine');
+const { computeCumulativeGddSeries, persistPestHistorySnapshots } = require('../dist/services/historicalGddService');
 const { filterAndCleanup30DayAlerts } = require('../dist/controllers/farmerController');
 const { deliverSmsNotification, deliverPushToFarmer, isValidE164Phone } = require('../dist/services/notificationService');
 const firebaseCfg = require('../dist/config/firebase');
@@ -1047,6 +1054,145 @@ try {
   assert.equal(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: true, permission: 'default' }), null);
   assert.equal(evaluatePrePermissionState({ hasWindow: true, hasNotification: true, isSecureContext: true, permission: 'granted' }), null);
 
+  // Production environment guard: alert generation & scheduled processing must be blocked
+  process.env.NODE_ENV = 'production';
+  process.env.VERCEL_ENV = 'production';
+  const prodEvalFarmer = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ crop: 'Rice', soil: { moisture: 20 } }),
+  });
+  assert.equal(prodEvalFarmer.status, 403);
+  assert.equal((await prodEvalFarmer.json()).alertsDisabledInProduction, true);
+
+  const prodProcess = await fetch(`${base}/api/alerts/process`, {
+    method: 'POST',
+    headers: { 'x-cron-secret': 'super-secret-cron-token-123' },
+  });
+  assert.equal(prodProcess.status, 403);
+  assert.equal((await prodProcess.json()).alertsDisabledInProduction, true);
+
+  const prodStateless = await fetch(`${base}/api/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ crop: 'Rice', soil: { moisture: 20 } }),
+  });
+  assert.equal(prodStateless.status, 403);
+  assert.equal((await prodStateless.json()).alertsDisabledInProduction, true);
+
+  process.env.NODE_ENV = 'development';
+  process.env.VERCEL_ENV = 'preview';
+  const previewEval = await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-b' },
+    body: JSON.stringify({ crop: 'Rice', soil: { moisture: 20 } }),
+  });
+  assert.equal(previewEval.status, 403);
+  assert.equal((await previewEval.json()).alertsDisabledInProduction, true);
+
+  process.env.NODE_ENV = 'development';
+  process.env.VERCEL_ENV = 'development';
+
+  // Newly generated alerts must stay unread across GET/evaluate until explicit PATCH /read
+  const unreadCheckFarm = 'unread_lifecycle_farm';
+  await fetch(`${base}/api/farmer/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({
+      farmId: unreadCheckFarm,
+      name: 'Ravi',
+      preferredLanguage: 'en',
+      activeCrop: 'Rice',
+      location: { lat: 17.215, lon: 82.011, name: 'Peddapuram' },
+    }),
+  });
+  await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({ farmId: unreadCheckFarm, crop: 'Rice', growthStage: 'flowering', soil: { moisture: 20 } }),
+  });
+  const unreadFetch1 = await fetch(`${base}/api/farmer/alerts?farmId=${unreadCheckFarm}&lang=te`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  const targetUnread = unreadFetch1.alerts.find((a) => a.id.includes(`irrigation-${unreadCheckFarm}`));
+  assert.ok(targetUnread, 'Expected newly generated irrigation alert');
+  assert.equal(targetUnread.read, false);
+  assert.equal(targetUnread.readStatus, 'unread');
+
+  // Re-evaluating and re-fetching must NOT auto-mark as read
+  await fetch(`${base}/api/farmer/alerts/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({ farmId: unreadCheckFarm, crop: 'Rice', growthStage: 'flowering', soil: { moisture: 20 } }),
+  });
+  const unreadFetch2 = await fetch(`${base}/api/farmer/alerts?farmId=${unreadCheckFarm}&lang=en`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  const stillUnread = unreadFetch2.alerts.find((a) => a.id === targetUnread.id);
+  assert.equal(stillUnread.read, false);
+  assert.equal(stillUnread.readStatus, 'unread');
+
+  // Explicit Mark as Read updates status to read=true
+  const markReadRes = await fetch(`${base}/api/farmer/alerts/${encodeURIComponent(targetUnread.id)}/read`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({ read: true }),
+  });
+  assert.equal(markReadRes.status, 200);
+  const readFetch3 = await fetch(`${base}/api/farmer/alerts?farmId=${unreadCheckFarm}`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  const nowRead = readFetch3.alerts.find((a) => a.id === targetUnread.id);
+  assert.equal(nowRead.read, true);
+  assert.equal(nowRead.readStatus, 'read');
+
+  // Historical Cumulative GDD & Firestore pest_history tests (Phase-2)
+  const gddSeries = computeCumulativeGddSeries(
+    [
+      { date: '2026-12-01', temp_max: 30, temp_min: 20 }, // mean 25 => Rice DD=15, FAW DD=12.43
+      { date: '2026-12-02', temp_max: 32, temp_min: 22 }, // mean 27 => Rice DD=17, FAW DD=14.43
+      { date: '2026-12-03', temp_max: 34, temp_min: 24 }, // mean 29 => Rice DD=19, FAW DD=16.43
+    ],
+    'Rice'
+  );
+  assert.equal(gddSeries.rice_yellow_stem_borer.totalCumulativeDD, 51);
+  assert.equal(gddSeries.rice_yellow_stem_borer.daysEvaluated, 3);
+  assert.equal(gddSeries.rice_yellow_stem_borer.series[0].dailyDD, 15);
+  assert.equal(gddSeries.rice_yellow_stem_borer.series[2].cumulativeDD, 51);
+
+  const written1 = await persistPestHistorySnapshots({
+    farmerId: 'farmer_a',
+    farmId: 'default',
+    cropName: 'Rice',
+    seriesByPest: gddSeries,
+  });
+  assert.equal(written1, 6); // 3 days x 2 pest models
+  const writtenDup = await persistPestHistorySnapshots({
+    farmerId: 'farmer_a',
+    farmId: 'default',
+    cropName: 'Rice',
+    seriesByPest: gddSeries,
+  });
+  assert.equal(writtenDup, 0, 'Duplicate daily pest_history records must be skipped');
+
+  assert.equal((await fetch(`${base}/api/farmer/pest-history`)).status, 401);
+  const pestHistRes = await fetch(`${base}/api/farmer/pest-history?farmId=default`, {
+    headers: { Authorization: 'Bearer token-farmer-a' },
+  }).then((r) => r.json());
+  assert.equal(pestHistRes.count, 6);
+
+  // Backward-compatible POST /api/pest-risk
+  const pestRiskApiRes = await fetch(`${base}/api/pest-risk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-farmer-a' },
+    body: JSON.stringify({
+      crop: 'Rice',
+      growthStage: 'flowering',
+      temperatures: [{ date: '2026-12-19', temp_max: 30, temp_min: 20 }],
+    }),
+  }).then((r) => r.json());
+  assert.equal(pestRiskApiRes.assessments.length, 2);
+
   require.cache[require.resolve('twilio')].exports = origTwilioExport;
   void twilioModule;
 
@@ -1056,5 +1202,8 @@ try {
   process.env.TWILIO_AUTH_TOKEN = origTok;
   process.env.TWILIO_PHONE_NUMBER = origPhone;
   process.env.CRON_SECRET = origCron;
+  process.env.NODE_ENV = origNodeEnv;
+  process.env.VERCEL_ENV = origVercelEnv;
+  process.env.ENABLE_LOCAL_ALERTS = origLocalAlerts;
   server.close();
 }

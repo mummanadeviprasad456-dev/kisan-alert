@@ -9,9 +9,10 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
+import axios from 'axios';
 import { auth, db } from '../firebase/config';
 
-export type UserRole = 'farmer' | 'expert' | 'admin';
+export type UserRole = 'farmer' | 'expert' | 'agri_officer' | 'admin';
 
 export interface UserProfile {
   uid: string;
@@ -41,6 +42,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const interceptorId = axios.interceptors.request.use(async (config) => {
+      const currentUser = auth.currentUser;
+      if (currentUser && !config.headers?.Authorization) {
+        try {
+          const token = await currentUser.getIdToken();
+          if (token) {
+            config.headers = config.headers || {};
+            config.headers.Authorization = `Bearer ${token}`;
+          }
+        } catch {
+          // Proceed without token if unavailable
+        }
+      }
+      return config;
+    });
+    return () => {
+      axios.interceptors.request.eject(interceptorId);
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {

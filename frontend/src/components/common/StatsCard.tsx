@@ -12,11 +12,11 @@ interface StatsCardProps {
 }
 
 const iconToneMap = {
-  emerald: 'bg-[#245C45]/10 text-[#245C45]',
-  blue: 'bg-[#F7F8F6] text-[#245C45]',
-  amber: 'bg-amber-50 text-amber-700',
-  red: 'bg-red-50 text-red-700',
-  purple: 'bg-[#F7F8F6] text-[#252B27]',
+  emerald: 'bg-emerald-500/12 text-[#245C45]',
+  blue: 'bg-sky-500/12 text-sky-700',
+  amber: 'bg-amber-500/14 text-amber-700',
+  red: 'bg-red-500/12 text-red-700',
+  purple: 'bg-indigo-500/12 text-indigo-700',
 };
 
 const StatsCard: React.FC<StatsCardProps> = ({
@@ -30,17 +30,17 @@ const StatsCard: React.FC<StatsCardProps> = ({
   const iconTone = iconToneMap[color] || iconToneMap.emerald;
 
   return (
-    <div className="bg-white rounded-xl border border-[#E5E9E5] p-5 shadow-xs">
-      <div className="flex items-start justify-between mb-3">
-        <div className={`p-2.5 rounded-lg ${iconTone}`}>{icon}</div>
+    <div className="liquid-glass ios-parallax-card rounded-3xl p-5">
+      <div className="flex items-start justify-between mb-3.5">
+        <div className={`p-2.5 rounded-2xl backdrop-blur-xs ${iconTone}`}>{icon}</div>
         {trend && (
           <div
-            className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md ${
+            className={`flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
               trend === 'up'
-                ? 'bg-[#245C45]/10 text-[#245C45]'
+                ? 'bg-emerald-500/12 text-[#245C45]'
                 : trend === 'down'
-                ? 'bg-red-50 text-red-700'
-                : 'bg-[#F7F8F6] text-[#788078]'
+                ? 'bg-red-500/12 text-red-700'
+                : 'bg-black/[0.04] text-[#5E6861]'
             }`}
           >
             {trend === 'up' ? (
@@ -55,8 +55,8 @@ const StatsCard: React.FC<StatsCardProps> = ({
         )}
       </div>
 
-      <p className="text-2xl font-semibold text-[#252B27] tracking-tight mb-0.5">{value}</p>
-      <p className="text-xs text-[#788078] font-medium">{title}</p>
+      <p className="text-2xl font-semibold text-[#1D231F] tracking-tight tabular-nums mb-0.5">{value}</p>
+      <p className="text-xs text-[#5E6861] font-medium">{title}</p>
     </div>
   );
 };

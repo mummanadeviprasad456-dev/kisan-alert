@@ -1,5 +1,7 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import { AuthenticatedRequest } from '../middleware/auth';
 import { isValidE164Phone } from '../services/notificationService';
+import { writeAuditLog } from '../services/auditLogService';
 
 const TWILIO_SID = process.env.TWILIO_ACCOUNT_SID;
 const TWILIO_AUTH = process.env.TWILIO_AUTH_TOKEN;
@@ -16,7 +18,7 @@ if (TWILIO_SID && TWILIO_AUTH) {
   }
 }
 
-export const sendSMS = async (req: Request, res: Response) => {
+export const sendSMS = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { to, message } = req.body;
 
@@ -47,6 +49,17 @@ export const sendSMS = async (req: Request, res: Response) => {
       to: to,
     });
 
+    if (req.user?.uid) {
+      await writeAuditLog({
+        actorUid: req.user.uid,
+        actorRole: req.user.role || 'agri_officer',
+        action: 'sms.sent',
+        resourceType: 'sms',
+        resourceId: String(result.sid || 'unknown'),
+        metadata: { status: 'sent' },
+      });
+    }
+
     res.json({
       success: true,
       mock: false,
@@ -59,7 +72,7 @@ export const sendSMS = async (req: Request, res: Response) => {
   }
 };
 
-export const sendBulkAlerts = async (req: Request, res: Response) => {
+export const sendBulkAlerts = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { phones, alertTitle, alertMessage } = req.body;
 
@@ -88,6 +101,20 @@ export const sendBulkAlerts = async (req: Request, res: Response) => {
           results.push({ phone, status: 'failed', error: e.message });
         }
       }
+    }
+
+    if (req.user?.uid) {
+      await writeAuditLog({
+        actorUid: req.user.uid,
+        actorRole: req.user.role || 'agri_officer',
+        action: 'sms.bulk_invoked',
+        resourceType: 'sms',
+        resourceId: 'bulk_batch',
+        metadata: {
+          recipientCount: phones.length,
+          sentCount: results.filter((r) => r.status === 'sent').length,
+        },
+      });
     }
 
     res.json({ success: true, results });

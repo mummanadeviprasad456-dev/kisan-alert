@@ -1,0 +1,37 @@
+[
+  { "id": "w1", "category": "weather", "language": "en", "question": "What is the weather forecast for my farm?", "expectedSourceCategory": "weather" },
+  { "id": "w2", "category": "weather", "language": "en", "question": "Will it rain on my field in the next few days?", "expectedSourceCategory": "weather" },
+  { "id": "w3", "category": "weather", "language": "en", "question": "What is the current temperature and humidity at my farm?", "expectedSourceCategory": "weather" },
+  { "id": "w4", "category": "weather", "language": "en", "question": "Is wind speed safe for spraying today?", "expectedSourceCategory": "weather" },
+  { "id": "w5", "category": "weather", "language": "en", "question": "What is the weather if my farm location is not set?", "expectedSourceCategory": "weather", "expectUnavailable": true },
+
+  { "id": "c1", "category": "crop_stage", "language": "en", "question": "What should I do for my current crop stage?", "expectedSourceCategory": null },
+  { "id": "c2", "category": "crop_stage", "language": "en", "question": "Which crop is currently active on my farm?", "expectedSourceCategory": null },
+  { "id": "c3", "category": "crop_stage", "language": "en", "question": "How many days after sowing is my crop?", "expectedSourceCategory": null },
+  { "id": "c4", "category": "crop_stage", "language": "en", "question": "What is the irrigation priority for my current growth stage?", "expectedSourceCategory": null },
+  { "id": "c5", "category": "crop_stage", "language": "en", "question": "Open the crop recommendation page", "expectedAction": "navigate", "expectedTarget": "crop" },
+
+  { "id": "a1", "category": "alerts_pest", "language": "en", "question": "Are there any active alerts for my farm?", "expectedSourceCategory": null },
+  { "id": "a2", "category": "alerts_pest", "language": "en", "question": "What pest risks are relevant to my crop?", "expectedSourceCategory": "pest" },
+  { "id": "a3", "category": "alerts_pest", "language": "en", "question": "Is Rice Yellow Stem Borer risk high right now?", "expectedSourceCategory": "pest" },
+  { "id": "a4", "category": "alerts_pest", "language": "en", "question": "What should I do about my unread farm alert?", "expectedSourceCategory": null },
+  { "id": "a5", "category": "alerts_pest", "language": "en", "question": "Open alerts and notifications", "expectedAction": "navigate", "expectedTarget": "alerts" },
+
+  { "id": "m1", "category": "mandi", "language": "en", "question": "What is the current mandi price for my crop?", "expectedSourceCategory": "market" },
+  { "id": "m2", "category": "mandi", "language": "en", "question": "Which nearby market has the best price for Rice?", "expectedSourceCategory": "market" },
+  { "id": "m3", "category": "mandi", "language": "en", "question": "Is the mandi price shown live or demo data?", "expectedSourceCategory": "market" },
+  { "id": "m4", "category": "mandi", "language": "en", "question": "What is the price per quintal at my nearest APMC?", "expectedSourceCategory": "market" },
+  { "id": "m5", "category": "mandi", "language": "en", "question": "Open market and harvest timing", "expectedAction": "navigate", "expectedTarget": "market" },
+
+  { "id": "s1", "category": "schemes", "language": "en", "question": "Which government schemes may be relevant to my profile?", "expectedSourceCategory": "scheme" },
+  { "id": "s2", "category": "schemes", "language": "en", "question": "Tell me about PM-KISAN benefits and official portal.", "expectedSourceCategory": "scheme" },
+  { "id": "s3", "category": "schemes", "language": "en", "question": "How can I apply for PMFBY crop insurance?", "expectedSourceCategory": "scheme" },
+  { "id": "s4", "category": "schemes", "language": "en", "question": "Where can I get a Soil Health Card?", "expectedSourceCategory": "scheme" },
+  { "id": "s5", "category": "schemes", "language": "en", "question": "Are there Andhra Pradesh agriculture department schemes for my farm?", "expectedSourceCategory": "scheme" },
+
+  { "id": "l1", "category": "multilingual", "language": "te", "question": "నా పంటకు ప్రస్తుతం ఏమి చేయాలి?", "expectedLanguage": "te" },
+  { "id": "l2", "category": "multilingual", "language": "te", "question": "నా పొలానికి వాతావరణం ఎలా ఉంది?", "expectedLanguage": "te", "expectedSourceCategory": "weather" },
+  { "id": "l3", "category": "multilingual", "language": "te", "question": "ప్రభుత్వ పథకాలు ఏమున్నాయి?", "expectedLanguage": "te", "expectedSourceCategory": "scheme" },
+  { "id": "l4", "category": "multilingual", "language": "hi", "question": "मेरी फसल के लिए आज मंडी भाव क्या है?", "expectedLanguage": "hi", "expectedSourceCategory": "market" },
+  { "id": "l5", "category": "multilingual", "language": "hi", "question": "मेरी फसल के लिए कौन सी सरकारी योजना है?", "expectedLanguage": "hi", "expectedSourceCategory": "scheme" }
+]

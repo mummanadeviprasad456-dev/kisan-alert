@@ -4,6 +4,7 @@ import { db } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { evaluatePersonalizedAlerts, PersonalizedAlert } from '../services/alertEngine';
 import { resolveAlertForLanguage } from '../services/alertLocalization';
+import { writeAuditLog } from '../services/auditLogService';
 import {
   deliverPushToFarmer,
   deliverSmsNotification,
@@ -13,6 +14,21 @@ import {
 
 const ALLOWED_LANGUAGES = new Set(['en', 'te', 'hi']);
 const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
+
+export const isLocalAlertsEnabled = (): boolean => {
+  if (process.env.ENABLE_LOCAL_ALERTS === 'false') return false;
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'preview'
+  ) {
+    return false;
+  }
+  if (process.env.VERCEL === '1') {
+    return process.env.ENABLE_LOCAL_ALERTS === 'true';
+  }
+  return true;
+};
 
 export interface FarmerFarmProfile {
   farmerId: string;
@@ -51,6 +67,26 @@ export const summarizeDeviceLabel = (rawUserAgent?: unknown): string => {
   else if (/Linux/i.test(ua)) os = 'Linux';
 
   return `${browser} on ${os}`;
+};
+
+export const getFarmerPestHistory = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.user!.uid;
+    const farmFilter = typeof req.query.farmId === 'string' ? sanitizeFarmId(req.query.farmId) : null;
+    const snap = await db.collection('users').doc(uid).collection('pest_history').get();
+    const records: any[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data.farmerId && data.farmerId !== uid) return;
+      if (farmFilter && data.farmId !== farmFilter) return;
+      records.push({ ...data, id: docSnap.id });
+    });
+    records.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    return res.json({ records, count: records.length });
+  } catch (err: any) {
+    console.error('Get pest history error:', err?.message || 'Unknown error');
+    return res.status(500).json({ error: 'Failed to retrieve pest GDD history.' });
+  }
 };
 
 export const getFarmerProfile = async (req: AuthenticatedRequest, res: Response) => {
@@ -188,6 +224,20 @@ export const upsertFarmerProfile = async (req: AuthenticatedRequest, res: Respon
       ),
     ]);
 
+    await writeAuditLog({
+      actorUid: uid,
+      actorRole: req.user?.role || 'farmer',
+      action: 'farmer.profile_updated',
+      resourceType: 'farm',
+      resourceId: farmDocId,
+      metadata: {
+        farmId,
+        activeCrop: profilePayload.activeCrop,
+        preferredLanguage: lang,
+        smsOptIn: profilePayload.smsOptIn,
+      },
+    });
+
     return res.json(profilePayload);
   } catch (err: any) {
     console.error('Upsert farmer profile error:', err?.message || 'Unknown error');
@@ -280,6 +330,15 @@ export const getFarmerAlerts = async (req: AuthenticatedRequest, res: Response) 
 
 export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!isLocalAlertsEnabled()) {
+      return res.status(403).json({
+        error: 'Farmer alert generation is disabled in production and enabled only in local development.',
+        alertsDisabledInProduction: true,
+        evaluated: [],
+        createdCount: 0,
+      });
+    }
+
     const uid = req.user!.uid;
     const {
       farmId: rawFarmId,
@@ -345,6 +404,19 @@ export const evaluateAndPersistFarmerAlerts = async (req: AuthenticatedRequest, 
       process.env.TWILIO_PHONE_NUMBER
     );
 
+    await writeAuditLog({
+      actorUid: uid,
+      actorRole: req.user?.role || 'farmer',
+      action: 'farmer.alerts_evaluated',
+      resourceType: 'alerts',
+      resourceId: `${uid}_${farmId}`,
+      metadata: {
+        farmId,
+        evaluatedCount: evaluated.length,
+        createdCount: createdAlerts.length,
+      },
+    });
+
     return res.json({
       evaluated,
       createdCount: createdAlerts.length,
@@ -382,6 +454,15 @@ export const updateAlertReadStatus = async (req: AuthenticatedRequest, res: Resp
     await alertRef.update({
       read,
       readStatus: read ? 'read' : 'unread',
+    });
+
+    await writeAuditLog({
+      actorUid: uid,
+      actorRole: req.user?.role || 'farmer',
+      action: 'alert.read_status_updated',
+      resourceType: 'alert',
+      resourceId: alertId,
+      metadata: { read },
     });
 
     return res.json({ alertId, read, readStatus: read ? 'read' : 'unread' });
@@ -464,6 +545,15 @@ export const registerPushSubscription = async (req: AuthenticatedRequest, res: R
       db.collection('farms').doc(`${uid}_default`).set({ farmerId: uid, pushOptIn: true, updatedAt: nowIso }, { merge: true }),
     ]);
 
+    await writeAuditLog({
+      actorUid: uid,
+      actorRole: req.user?.role || 'farmer',
+      action: 'farmer.push_subscription_registered',
+      resourceType: 'push_subscription',
+      resourceId: subId,
+      metadata: { deviceLabel },
+    });
+
     return res.json({ id: subId, type: 'fcm', deviceLabel, status: 'registered', pushOptIn: true });
   } catch (err: any) {
     console.error('Register push subscription error:', err?.message || 'Unknown error');
@@ -489,6 +579,14 @@ export const removePushSubscription = async (req: AuthenticatedRequest, res: Res
         .collection('farms')
         .doc(`${uid}_default`)
         .set({ farmerId: uid, pushOptIn: false, updatedAt: nowIso }, { merge: true });
+      await writeAuditLog({
+        actorUid: uid,
+        actorRole: req.user?.role || 'farmer',
+        action: 'farmer.push_subscription_removed',
+        resourceType: 'push_subscription',
+        resourceId: 'all',
+        metadata: { removedAll: true },
+      });
       return res.json({ id: 'all', status: 'removed', pushOptIn: false });
     }
 
@@ -508,6 +606,15 @@ export const removePushSubscription = async (req: AuthenticatedRequest, res: Res
         .set({ farmerId: uid, pushOptIn: false, updatedAt: nowIso }, { merge: true });
     }
 
+    await writeAuditLog({
+      actorUid: uid,
+      actorRole: req.user?.role || 'farmer',
+      action: 'farmer.push_subscription_removed',
+      resourceType: 'push_subscription',
+      resourceId: subId,
+      metadata: { removedAll: false },
+    });
+
     return res.json({ id: subId, status: 'removed', pushOptIn: hasRemaining });
   } catch (err: any) {
     console.error('Remove push subscription error:', err?.message || 'Unknown error');
@@ -521,8 +628,17 @@ export const removePushSubscription = async (req: AuthenticatedRequest, res: Res
  * Evaluates all registered farms with per-farm error isolation,
  * 30-day expired alert cleanup, and idempotent delivery.
  */
-export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Response) => {
+export const processScheduledAlerts = async (req: AuthenticatedRequest, res: Response) => {
   try {
+    if (!isLocalAlertsEnabled()) {
+      return res.status(403).json({
+        error: 'Scheduled alert processing is disabled in production.',
+        alertsDisabledInProduction: true,
+        farmsProcessed: 0,
+        alertsCreated: 0,
+      });
+    }
+
     const openWeatherKey = process.env.OPENWEATHER_API_KEY || '';
     const farmsSnap = await db.collection('farms').get();
 
@@ -531,62 +647,88 @@ export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Re
     let alertsCreated = 0;
     let alertsCleanedUp = 0;
 
-    for (const farmDoc of farmsSnap.docs) {
+    // Cache weather lookups by rounded coordinate grid (~1.1 km) within this batch run
+    // to avoid redundant OpenWeather requests and duplicate concurrent fetches.
+    const weatherCache = new Map<string, Promise<any>>();
+    const getBatchWeather = (lat: number, lon: number): Promise<any> => {
+      if (!openWeatherKey) return Promise.resolve(undefined);
+      const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+      const cached = weatherCache.get(key);
+      if (cached) return cached;
+
+      const reqPromise = (async () => {
+        try {
+          const [cur, fc] = await Promise.all([
+            axios.get('https://api.openweathermap.org/data/2.5/weather', {
+              params: { lat, lon, appid: openWeatherKey, units: 'metric' },
+              timeout: 5000,
+            }),
+            axios.get('https://api.openweathermap.org/data/2.5/forecast', {
+              params: { lat, lon, appid: openWeatherKey, units: 'metric' },
+              timeout: 5000,
+            }),
+          ]);
+          const tz = typeof fc.data?.city?.timezone === 'number' ? fc.data.city.timezone : 0;
+          const daily = new Map<string, any>();
+          for (const item of fc.data.list || []) {
+            const date = new Date((item.dt + tz) * 1000).toISOString().split('T')[0];
+            if (!daily.has(date)) {
+              daily.set(date, {
+                date,
+                temp_max: item.main.temp_max,
+                temp_min: item.main.temp_min,
+                humidity: item.main.humidity,
+                description: item.weather[0].description,
+                rain_chance: item.pop ? Math.round(item.pop * 100) : 0,
+              });
+            }
+          }
+          return {
+            isDemo: false,
+            source: 'openweathermap',
+            current: {
+              temp: cur.data.main.temp,
+              humidity: cur.data.main.humidity,
+              wind_speed: cur.data.wind.speed,
+              rainfall: cur.data.rain ? cur.data.rain['1h'] || 0 : 0,
+              description: cur.data.weather[0].description,
+            },
+            forecast: Array.from(daily.values()).slice(0, 5),
+            isVerifiedExternal: true,
+          };
+        } catch {
+          return undefined;
+        }
+      })();
+
+      weatherCache.set(key, reqPromise);
+      return reqPromise;
+    };
+
+    const validFarms = farmsSnap.docs.filter((farmDoc) => {
+      const farm = farmDoc.data() as FarmerFarmProfile;
+      return (
+        Boolean(farm?.farmerId) &&
+        typeof farm?.location?.lat === 'number' &&
+        typeof farm?.location?.lon === 'number'
+      );
+    });
+
+    const CONCURRENCY = 25;
+    let cursor = 0;
+
+    const processOneFarm = async (farmDoc: FirebaseFirestore.QueryDocumentSnapshot) => {
       const farm = farmDoc.data() as FarmerFarmProfile;
       if (
         !farm?.farmerId ||
-        typeof farm?.location?.lat !== 'number' ||
-        typeof farm?.location?.lon !== 'number'
+        !farm?.location ||
+        typeof farm.location.lat !== 'number' ||
+        typeof farm.location.lon !== 'number'
       ) {
-        continue;
+        return;
       }
-
       try {
-        let weatherPayload: any = undefined;
-        if (openWeatherKey) {
-          try {
-            const [cur, fc] = await Promise.all([
-              axios.get('https://api.openweathermap.org/data/2.5/weather', {
-                params: { lat: farm.location.lat, lon: farm.location.lon, appid: openWeatherKey, units: 'metric' },
-                timeout: 5000,
-              }),
-              axios.get('https://api.openweathermap.org/data/2.5/forecast', {
-                params: { lat: farm.location.lat, lon: farm.location.lon, appid: openWeatherKey, units: 'metric' },
-                timeout: 5000,
-              }),
-            ]);
-            const tz = typeof fc.data?.city?.timezone === 'number' ? fc.data.city.timezone : 0;
-            const daily = new Map<string, any>();
-            for (const item of fc.data.list || []) {
-              const date = new Date((item.dt + tz) * 1000).toISOString().split('T')[0];
-              if (!daily.has(date)) {
-                daily.set(date, {
-                  date,
-                  temp_max: item.main.temp_max,
-                  temp_min: item.main.temp_min,
-                  humidity: item.main.humidity,
-                  description: item.weather[0].description,
-                  rain_chance: item.pop ? Math.round(item.pop * 100) : 0,
-                });
-              }
-            }
-            weatherPayload = {
-              isDemo: false,
-              source: 'openweathermap',
-              current: {
-                temp: cur.data.main.temp,
-                humidity: cur.data.main.humidity,
-                wind_speed: cur.data.wind.speed,
-                rainfall: cur.data.rain ? cur.data.rain['1h'] || 0 : 0,
-                description: cur.data.weather[0].description,
-              },
-              forecast: Array.from(daily.values()).slice(0, 5),
-              isVerifiedExternal: true,
-            };
-          } catch {
-            // Skip weather enrichment for this farm on transient API error
-          }
-        }
+        const weatherPayload = await getBatchWeather(farm.location.lat, farm.location.lon);
 
         const alertsCol = db.collection('users').doc(farm.farmerId).collection('alerts');
         const existingSnap = await alertsCol.get();
@@ -619,14 +761,24 @@ export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Re
           weather: weatherPayload,
         });
 
-        for (const alert of evaluated) {
-          if (existingIds.has(alert.alertId)) continue;
-          // Website-only alert delivery: disable external FCM push and Twilio SMS
-          alert.deliveryStatus.inApp = 'delivered';
-          alert.deliveryStatus.push = 'unavailable';
-          alert.deliveryStatus.sms = 'unavailable';
-          await alertsCol.doc(alert.alertId).set(alert);
-          alertsCreated += 1;
+        const newAlerts = evaluated.filter((a) => !existingIds.has(a.alertId));
+        if (newAlerts.length > 0) {
+          for (const alert of newAlerts) {
+            // Website-only alert delivery: disable external FCM push and Twilio SMS
+            alert.deliveryStatus.inApp = 'delivered';
+            alert.deliveryStatus.push = 'unavailable';
+            alert.deliveryStatus.sms = 'unavailable';
+          }
+          const batch = typeof db.batch === 'function' ? (db.batch() as any) : null;
+          if (batch && typeof batch.set === 'function') {
+            for (const alert of newAlerts) {
+              batch.set(alertsCol.doc(alert.alertId), alert);
+            }
+            await batch.commit();
+          } else {
+            await Promise.all(newAlerts.map((alert) => alertsCol.doc(alert.alertId).set(alert)));
+          }
+          alertsCreated += newAlerts.length;
         }
 
         farmsProcessed += 1;
@@ -634,7 +786,29 @@ export const processScheduledAlerts = async (_req: AuthenticatedRequest, res: Re
         farmsFailed += 1;
         console.error(`Scheduled alert error for farm ${farmDoc.id}:`, farmErr?.message || 'Processing failed');
       }
-    }
+    };
+
+    const workers = Array.from({ length: Math.min(CONCURRENCY, Math.max(1, validFarms.length)) }, async () => {
+      while (cursor < validFarms.length) {
+        const idx = cursor++;
+        await processOneFarm(validFarms[idx]);
+      }
+    });
+    await Promise.all(workers);
+
+    await writeAuditLog({
+      actorUid: req.user?.uid || 'cron_scheduler',
+      actorRole: req.user?.role || 'admin',
+      action: 'alerts.scheduled_processed',
+      resourceType: 'alerts',
+      resourceId: 'scheduled_batch',
+      metadata: {
+        farmsProcessed,
+        farmsFailed,
+        alertsCreated,
+        alertsCleanedUp,
+      },
+    });
 
     return res.json({
       farmsProcessed,

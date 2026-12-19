@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* ─── Base Styles ─────────────────────────────────────────────── */
+/* ─── Apple iOS 26 Liquid Glass Design System ─────────────────── */
 @layer base {
   * {
     margin: 0;
@@ -8,17 +8,25 @@
     box-sizing: border-box;
   }
 
-  body {
-    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background-color: #F7F8F6;
-    color: #252B27;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+  html {
+    scroll-padding-top: 5rem;
+    scroll-behavior: smooth;
+    overflow-x: hidden;
   }
 
-  html {
-    scroll-padding-top: 4rem;
-    scroll-behavior: smooth;
+  body {
+    overflow-x: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 12% 14%, rgba(52, 199, 89, 0.12) 0%, transparent 42%),
+      radial-gradient(circle at 88% 18%, rgba(10, 132, 255, 0.09) 0%, transparent 40%),
+      radial-gradient(circle at 76% 85%, rgba(36, 92, 69, 0.10) 0%, transparent 44%),
+      linear-gradient(145deg, #F3F6F4 0%, #EAF0EC 48%, #F4F6F8 100%);
+    background-attachment: fixed;
+    color: #1D231F;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   ::-webkit-scrollbar {
@@ -31,17 +39,120 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #D1D6D1;
-    border-radius: 3px;
+    background: rgba(36, 92, 69, 0.22);
+    border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #A8B0A8;
+    background: rgba(36, 92, 69, 0.4);
+  }
+
+  :focus-visible {
+    outline: 2px solid #245C45;
+    outline-offset: 2px;
   }
 }
 
-/* ─── Utilities ───────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ─── Liquid Glass Surfaces & Motion ──────────────────────────── */
+@keyframes iosSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes iosFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
 @layer utilities {
+  .liquid-glass {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(26px) saturate(185%);
+    -webkit-backdrop-filter: blur(26px) saturate(185%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.88),
+      0 10px 30px -12px rgba(18, 42, 30, 0.10),
+      0 2px 6px -1px rgba(18, 42, 30, 0.04);
+  }
+
+  .liquid-glass-elevated {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(32px) saturate(200%);
+    -webkit-backdrop-filter: blur(32px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
+      0 20px 48px -16px rgba(18, 42, 30, 0.14),
+      0 4px 12px -2px rgba(18, 42, 30, 0.06);
+  }
+
+  .liquid-glass-subtle {
+    background: rgba(255, 255, 255, 0.48);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.75);
+  }
+
+  .ios-page-enter {
+    animation: iosSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ios-pressable {
+    transition:
+      transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.22s ease,
+      background-color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .ios-pressable:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .ios-pressable:active:not(:disabled) {
+    transform: scale(0.975);
+  }
+
+  .ios-parallax-card {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+  }
+
+  .ios-parallax-card:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
+      0 22px 44px -16px rgba(18, 42, 30, 0.14);
+  }
+
+  .ios-float {
+    animation: iosFloatSlow 5.5s ease-in-out infinite;
+  }
+
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -58,54 +169,55 @@
   }
 }
 
-/* ─── Input range slider styling ──────────────────────────────── */
+/* ─── Input Range Slider (iOS Pill Thumb) ─────────────────────── */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 9999px;
-  background: #E5E9E5;
+  background: rgba(36, 92, 69, 0.16);
   outline: none;
 }
 
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: #245C45;
+  background: #FFFFFF;
   cursor: pointer;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  transition: transform 0.15s ease;
+  border: 2px solid #245C45;
+  box-shadow: 0 2px 8px rgba(18, 42, 30, 0.22);
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
+  transform: scale(1.14);
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: #245C45;
+  background: #FFFFFF;
   cursor: pointer;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  border: 2px solid #245C45;
+  box-shadow: 0 2px 8px rgba(18, 42, 30, 0.22);
 }
 
-/* ─── Leaflet Map Fix ─────────────────────────────────────────── */
+/* ─── Leaflet Map Glass Frame ────────────────────────────────── */
 .leaflet-container {
-  background: #EEF1EE !important;
-  border-radius: 0.75rem;
+  background: #E8EEEA !important;
+  border-radius: 1.25rem;
 }
 
 .leaflet-control-attribution {
-  background: rgba(255, 255, 255, 0.9) !important;
-  color: #788078 !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(12px);
+  color: #5E6861 !important;
   font-size: 9px !important;
-  border-radius: 6px !important;
+  border-radius: 8px !important;
 }
 
 .leaflet-control-attribution a {

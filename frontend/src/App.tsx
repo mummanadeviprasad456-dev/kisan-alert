@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { LanguageProvider } from './context/LanguageContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import FarmerDashboard from './pages/FarmerDashboard';
 import ExpertDashboard from './pages/ExpertDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import Navbar from './components/common/Navbar';
+import FloatingVoiceAgent from './components/speech/FloatingVoiceAgent';
+import OnboardingModal from './components/onboarding/OnboardingModal';
 
 // Protected Route wrapper
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -21,10 +23,10 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F7F8F6] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="animate-spin h-9 w-9 border-4 border-[#E5E9E5] border-t-[#245C45] rounded-full" />
-          <p className="text-[#788078] text-sm">Loading...</p>
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="liquid-glass-elevated rounded-3xl px-8 py-6 flex flex-col items-center gap-3">
+          <div className="animate-spin h-9 w-9 border-4 border-[#245C45]/20 border-t-[#245C45] rounded-full" />
+          <p className="text-[#5E6861] text-sm font-medium tracking-tight">Loading Kisan Alert…</p>
         </div>
       </div>
     );
@@ -37,16 +39,27 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 // Dashboard Router Layout
 const DashboardRouter: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { t } = useLanguage();
 
   return (
-    <div className="min-h-screen bg-[#F7F8F6] text-[#252B27]">
+    <div className="min-h-screen text-[#1D231F]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#245C45] focus:text-white focus:text-xs focus:font-semibold"
+      >
+        {t('skip_to_content')}
+      </a>
       <Navbar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
       />
-      <main className="pt-20 lg:pl-64 px-4 pb-8 lg:px-8 min-h-screen max-w-[1600px]">
-        <Outlet />
+      <main id="main-content" tabIndex={-1} className="pt-22 lg:pl-72 px-3 sm:px-4 pb-10 lg:px-8 min-h-screen max-w-[1640px] focus:outline-none">
+        <div key={useLocation().pathname} className="ios-page-enter">
+          <Outlet />
+        </div>
       </main>
+      <FloatingVoiceAgent />
+      <OnboardingModal />
     </div>
   );
 };
@@ -83,12 +96,14 @@ const App: React.FC = () => {
             position="top-right"
             toastOptions={{
               style: {
-                background: '#FFFFFF',
-                color: '#252B27',
-                border: '1px solid #E5E9E5',
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
-                borderRadius: '10px',
+                background: 'rgba(255, 255, 255, 0.85)',
+                backdropFilter: 'blur(20px)',
+                color: '#1D231F',
+                border: '1px solid rgba(255, 255, 255, 0.85)',
+                boxShadow: '0 14px 32px -10px rgba(18, 42, 30, 0.16)',
+                borderRadius: '16px',
                 fontSize: '13px',
+                fontWeight: 500,
               },
               success: {
                 iconTheme: { primary: '#245C45', secondary: '#FFFFFF' },

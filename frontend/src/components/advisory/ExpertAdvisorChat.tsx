@@ -5,6 +5,7 @@ import {
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import VoiceAssistant from '../speech/VoiceAssistant';
+import { useAuth } from '../../context/AuthContext';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -49,6 +50,7 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
   farmContext,
   onVoiceNavigationCheck,
 }) => {
+  const { user } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -121,6 +123,13 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
       attachmentPreviewUrl: currentPreview || undefined,
       attachmentIsImage: currentFile?.type.startsWith('image/'),
     };
+
+    if (!user) {
+      const msg = 'Demo Mode — Sign in for live AI & farm data';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
 
     const historyPayload = messages.slice(-10).map((m) => ({
       role: m.role,
@@ -197,19 +206,19 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
   const lastAssistantLanguage = lastAssistantMsg?.detectedLanguage || (detectedLang !== 'auto' ? detectedLang : 'en');
 
   return (
-    <div className="bg-white border border-[#E5E9E5] rounded-xl p-4 sm:p-6 shadow-xs space-y-4">
+    <div className="liquid-glass rounded-[28px] p-4 sm:p-6 space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#E5E9E5]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-black/[0.06]">
         <div>
-          <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
+          <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
             <Send size={17} className="text-[#245C45]" /> {title} (AI-Powered)
           </h3>
-          <p className="text-xs text-[#788078] mt-0.5">
+          <p className="text-xs text-[#5C665E] mt-0.5">
             Ask in Telugu, English, Hindi, or Tamil — auto-detected per message. Attach crop images or soil PDFs.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-[#EDF3F0] border border-[#245C45]/20 text-[#245C45]">
+          <span className="text-[11px] font-semibold px-3 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-[#1D4B38]">
             Language: {LANG_LABELS[detectedLang] || 'Auto'}
           </span>
           {messages.length > 0 && (
@@ -219,7 +228,7 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
                 setMessages([]);
                 setError(null);
               }}
-              className="text-xs px-2.5 py-1 rounded-md bg-[#F7F8F6] hover:bg-[#E5E9E5]/60 border border-[#E5E9E5] text-[#788078] hover:text-[#252B27] flex items-center gap-1 transition-colors"
+              className="ios-pressable text-xs px-3 py-1 rounded-full bg-white/70 hover:bg-white border border-black/[0.08] text-[#5C665E] hover:text-[#1A201C] flex items-center gap-1 transition-all"
             >
               <Trash2 size={12} /> Clear
             </button>
@@ -228,16 +237,16 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
       </div>
 
       {/* AI Disclaimer */}
-      <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs text-amber-800">
+      <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 px-3.5 py-2.5 text-xs text-amber-900">
         <strong>AI-Assisted Support:</strong> Responses are AI-generated agricultural guidance, not confirmed diagnoses from a verified human agronomist.
       </div>
 
-      {/* Chat Messages */}
-      <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1 bg-[#F7F8F6] border border-[#E5E9E5] rounded-xl p-3.5">
+      {/* Chat Messages (iOS Messages frosted canvas) */}
+      <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1 liquid-glass-subtle rounded-2xl p-3.5">
         {messages.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#788078] space-y-2">
+          <div className="p-6 text-center text-xs text-[#5C665E] space-y-2">
             <Bot className="w-8 h-8 text-[#245C45] mx-auto opacity-80" />
-            <p className="text-sm text-[#252B27] font-medium">Ask Kisan Mitra anything about your crops, soil, or weather</p>
+            <p className="text-sm text-[#1A201C] font-semibold">Ask Kisan Mitra anything about your crops, soil, or weather</p>
             <p>
               Example: <span className="text-[#245C45] font-medium">"నా వరి పంటలో ఆకులు పసుపు రంగులోకి మారుతున్నాయి. ఏం చేయాలి?"</span> or upload a leaf photo / soil test PDF.
             </p>
@@ -249,15 +258,15 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
               className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               {msg.role === 'assistant' && (
-                <div className="w-8 h-8 rounded-full bg-[#EDF3F0] border border-[#245C45]/20 flex items-center justify-center text-[#245C45] shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-full bg-emerald-500/12 border border-emerald-500/20 flex items-center justify-center text-[#245C45] shrink-0 mt-0.5">
                   <Bot size={16} />
                 </div>
               )}
               <div
-                className={`max-w-[85%] sm:max-w-[78%] rounded-xl p-3.5 text-sm ${
+                className={`max-w-[85%] sm:max-w-[78%] rounded-2xl p-3.5 text-sm shadow-xs ${
                   msg.role === 'user'
-                    ? 'bg-[#245C45] text-white shadow-xs'
-                    : 'bg-white border border-[#E5E9E5] text-[#252B27] shadow-xs'
+                    ? 'bg-gradient-to-br from-[#245C45] to-[#1D4B38] text-white'
+                    : 'bg-white/85 backdrop-blur-md border border-white/80 text-[#1A201C]'
                 }`}
               >
                 {msg.role === 'assistant' && (
@@ -346,8 +355,8 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
         </div>
       )}
 
-      {/* Input Bar (Mobile-friendly) */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+      {/* Input Bar (iOS Messages Floating Capsule) */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 liquid-glass-subtle rounded-full p-1.5 pl-2.5">
         <input
           ref={fileInputRef}
           type="file"
@@ -362,7 +371,7 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
           disabled={loading}
           title="Attach crop image or soil report (JPG, PNG, WebP, PDF, TXT, CSV up to 10MB)"
           aria-label="Attach file"
-          className="bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#788078] hover:text-[#245C45] p-2.5 rounded-lg transition-colors disabled:opacity-50 shrink-0 focus:outline-none focus:ring-2 focus:ring-[#245C45]/30"
+          className="ios-pressable bg-white/75 hover:bg-white border border-black/[0.08] text-[#5C665E] hover:text-[#245C45] p-2 rounded-full transition-all disabled:opacity-50 shrink-0 focus:outline-none"
         >
           <Paperclip size={18} />
         </button>
@@ -378,7 +387,7 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
               }
             }}
             placeholder="Ask in Telugu, Hindi, Tamil, or English..."
-            className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-sm text-[#252B27] placeholder-[#788078]/70 focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45] transition-colors"
+            className="w-full bg-transparent px-2.5 py-2 text-sm text-[#1A201C] placeholder-[#5C665E]/70 focus:outline-none"
           />
         </div>
 
@@ -397,7 +406,7 @@ const ExpertAdvisorChat: React.FC<ExpertAdvisorChatProps> = ({
           onClick={() => void sendMessage()}
           disabled={loading || (!input.trim() && !selectedFile)}
           aria-label="Send message"
-          className="bg-[#245C45] hover:bg-[#1D4B38] text-white p-2.5 rounded-lg transition-colors disabled:opacity-50 shrink-0 focus:outline-none focus:ring-2 focus:ring-[#245C45]/40"
+          className="ios-pressable bg-[#245C45] hover:bg-[#1D4B38] text-white p-2.5 rounded-full shadow-xs transition-all disabled:opacity-50 shrink-0 focus:outline-none"
         >
           {loading ? (
             <div className="animate-spin h-5 w-5 border-2 border-white/30 border-t-white rounded-full" />

@@ -44,41 +44,43 @@ const Register: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F7F8F6] flex items-center justify-center p-4">
-      <div className="w-full max-w-lg">
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-emerald-400/20 blur-3xl ios-float" />
+      <div className="pointer-events-none absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-sky-400/15 blur-3xl ios-float" />
+      <div className="w-full max-w-lg relative z-10 ios-page-enter">
         {/* Logo */}
         <div className="text-center mb-7">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-[#245C45] rounded-xl shadow-xs mb-3">
-            <Sprout size={24} className="text-white" />
+          <div className="inline-flex items-center justify-center w-14 h-14 bg-gradient-to-br from-[#2E7356] to-[#1D4B38] rounded-[20px] shadow-md mb-3.5">
+            <Sprout size={26} className="text-white" />
           </div>
-          <h1 className="text-2xl font-semibold text-[#252B27] tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#1D231F] tracking-tight">
             {t('app_name')}
           </h1>
-          <p className="text-[#788078] text-sm mt-1">{t('tagline')}</p>
+          <p className="text-[#5E6861] text-sm mt-1">{t('tagline')}</p>
         </div>
 
-        {/* Register Card */}
-        <div className="bg-white border border-[#E5E9E5] rounded-2xl p-7 shadow-xs">
-          <h2 className="text-lg font-semibold text-[#252B27] mb-5">{t('register')}</h2>
+        {/* Register Glass Card */}
+        <div className="liquid-glass-elevated rounded-[28px] p-7">
+          <h2 className="text-lg font-semibold text-[#1D231F] mb-5 tracking-tight">{t('register')}</h2>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Role Selector */}
             <div>
-              <label className="block text-xs font-medium text-[#252B27] mb-1.5">{t('role')}</label>
+              <label className="block text-xs font-medium text-[#1D231F] mb-1.5">{t('role')}</label>
               <div className="grid grid-cols-3 gap-2">
                 {roleOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => setRole(opt.value)}
-                    className={`p-3 rounded-lg border text-center transition-colors focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 ${
+                    className={`p-3 rounded-2xl border text-center ios-pressable focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 ${
                       role === opt.value
-                        ? 'bg-[#EDF3F0] border-[#245C45] text-[#245C45]'
-                        : 'bg-[#F7F8F6] border-[#E5E9E5] text-[#788078] hover:text-[#252B27]'
+                        ? 'bg-[#245C45]/12 border-[#245C45] text-[#245C45]'
+                        : 'liquid-glass-subtle text-[#5E6861] hover:text-[#1D231F]'
                     }`}
                   >
                     <div className="flex justify-center mb-1">{opt.icon}</div>
-                    <p className="text-xs font-medium">{opt.label}</p>
+                    <p className="text-xs font-semibold">{opt.label}</p>
                   </button>
                 ))}
               </div>
@@ -157,7 +159,7 @@ const Register: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#245C45] hover:bg-[#1D4B38] text-white font-medium text-sm py-2.5 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#245C45]/40"
+              className="w-full bg-gradient-to-r from-[#245C45] to-[#2E7356] text-white font-semibold text-sm py-3 rounded-2xl shadow-sm ios-pressable disabled:opacity-50 flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#245C45]/40"
             >
               {loading ? (
                 <div className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />

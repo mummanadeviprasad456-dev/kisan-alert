@@ -15,6 +15,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
 
+    function isAgriOfficer() {
+      return getUserRole() == 'agri_officer' || getUserRole() == 'expert';
+    }
+
     // Users Collection rules (strict owner/admin read, role escalation prevented)
     match /users/{userId} {
       allow read: if isOwner(userId) || (isAuthenticated() && getUserRole() == 'admin');
@@ -57,14 +61,20 @@ service cloud.firestore {
     match /advisories/{advisoryId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && request.resource.data.farmerId == request.auth.uid;
-      allow update: if isAuthenticated() && (getUserRole() == 'expert' || getUserRole() == 'admin');
+      allow update: if isAuthenticated() && (isAgriOfficer() || getUserRole() == 'admin');
       allow delete: if isAuthenticated() && getUserRole() == 'admin';
     }
 
     // Alerts rules
     match /alerts/{alertId} {
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && (getUserRole() == 'admin' || getUserRole() == 'expert');
+      allow write: if isAuthenticated() && (getUserRole() == 'admin' || isAgriOfficer());
+    }
+
+    // Audit Logs rules (server-side write only; admin-only read)
+    match /audit_logs/{logId} {
+      allow read: if isAuthenticated() && getUserRole() == 'admin';
+      allow create, update, delete: if false;
     }
   }
 }

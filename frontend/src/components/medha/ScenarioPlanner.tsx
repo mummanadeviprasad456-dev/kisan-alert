@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -107,12 +108,18 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
   }, [initialRainfallDeficit, initialCostChange, initialPriceChange]);
 
   const [simulation, setSimulation] = useState<ScenarioSimulationResponse | null>(null);
+  const { user } = useAuth();
   const [alternatives, setAlternatives] = useState<ActionAlternativesResponse | null>(null);
   const [simLoading, setSimLoading] = useState(false);
   const [altLoading, setAltLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const runSimulation = async () => {
+    if (!user) {
+      setSimLoading(false);
+      setError(t('demo_mode_banner'));
+      return;
+    }
     setSimLoading(true);
     setError(null);
     try {
@@ -135,6 +142,7 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
   };
 
   const runAlternatives = async () => {
+    if (!user) return;
     setAltLoading(true);
     try {
       const res = await axios.post(`${API_URL}/ai/action-alternatives`, {
@@ -181,46 +189,46 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
   return (
     <div className="space-y-6">
       {/* SECTION 1 — INTERACTIVE WHAT-IF SLIDERS */}
-      <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#E5E9E5]">
+      <div className="liquid-glass rounded-[28px] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-black/[0.06]">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#EDF3F0] text-[#245C45] flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/12 border border-emerald-500/20 text-[#245C45] flex items-center justify-center">
               <Sliders size={18} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-semibold text-[#252B27]">{t('what_if_simulator')}</h3>
+                <h3 className="text-base font-semibold text-[#1A201C]">{t('what_if_simulator')}</h3>
                 {simLoading && <RefreshCw size={14} className="text-[#245C45] animate-spin" />}
               </div>
-              <p className="text-xs text-[#788078]">
-                Stress-test climate &amp; financial shocks on your {crop} field ({acreage} acres)
+              <p className="text-xs text-[#5C665E]">
+                {t('scenario_subtitle_prefix')} {crop} ({acreage} ac)
               </p>
             </div>
           </div>
           <button
             onClick={handleReset}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#F7F8F6] hover:bg-[#EDF3F0] text-[#252B27] transition-colors border border-[#E5E9E5]"
+            className="ios-pressable flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/75 hover:bg-white text-[#1A201C] transition-all border border-black/[0.08]"
           >
-            <RotateCcw size={13} /> Reset Scenario
+            <RotateCcw size={13} /> {t('reset_scenario')}
           </button>
         </div>
 
         {error && (
-          <div className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
+          <div className="mb-5 p-3.5 rounded-2xl bg-red-500/10 border border-red-300/60 text-red-800 text-xs flex items-center justify-between">
             <span>{error}</span>
-            <button onClick={runSimulation} className="underline font-semibold">Retry</button>
+            <button onClick={runSimulation} className="underline font-semibold">{t('retry')}</button>
           </div>
         )}
 
         {/* Quick Demo Preset Scenarios */}
         <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#788078] font-medium mr-1">Quick Demo Scenarios:</span>
+          <span className="text-xs text-[#5C665E] font-medium mr-1">{t('quick_demo_scenarios')}</span>
           {[
-            { label: 'Normal Season', rain: 0, cost: 0, price: 0 },
-            { label: 'Drought (-25% Rain)', rain: -25, cost: 0, price: 0 },
-            { label: 'Price Boom (+20% Price)', rain: 0, cost: 0, price: 20 },
-            { label: 'Input Surge (+25% Cost)', rain: 0, cost: 25, price: 0 },
-            { label: 'Compound Stress (-25% Rain, +15% Cost, -10% Price)', rain: -25, cost: 15, price: -10 },
+            { label: t('preset_normal_season'), rain: 0, cost: 0, price: 0 },
+            { label: t('preset_drought'), rain: -25, cost: 0, price: 0 },
+            { label: t('preset_price_boom'), rain: 0, cost: 0, price: 20 },
+            { label: t('preset_input_surge'), rain: 0, cost: 25, price: 0 },
+            { label: t('preset_compound_stress'), rain: -25, cost: 15, price: -10 },
           ].map((preset, idx) => (
             <button
               key={idx}
@@ -229,10 +237,10 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
                 setCostChange(preset.cost);
                 setPriceChange(preset.price);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
+              className={`ios-pressable px-3.5 py-1.5 rounded-full text-xs font-medium transition-all border ${
                 rainfallDeficit === preset.rain && costChange === preset.cost && priceChange === preset.price
-                  ? 'bg-[#245C45] text-white border-[#245C45]'
-                  : 'bg-[#F7F8F6] text-[#788078] border-[#E5E9E5] hover:text-[#252B27]'
+                  ? 'bg-[#245C45] text-white border-[#245C45] shadow-xs'
+                  : 'bg-white/70 text-[#5C665E] border-black/[0.08] hover:text-[#1A201C] hover:bg-white'
               }`}
             >
               {preset.label}
@@ -358,14 +366,14 @@ const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { key: 'baseline', data: simulation.bands.baseline, border: 'border-[#E5E9E5]' },
-              { key: 'pessimistic', data: simulation.bands.pessimistic, border: 'border-red-200' },
-              { key: 'expected', data: simulation.bands.expected, border: 'border-[#245C45] ring-1 ring-[#245C45]/20' },
-              { key: 'optimistic', data: simulation.bands.optimistic, border: 'border-[#245C45]/40' },
+              { key: 'baseline', data: simulation.bands.baseline, border: 'border-white/70' },
+              { key: 'pessimistic', data: simulation.bands.pessimistic, border: 'border-red-300/60' },
+              { key: 'expected', data: simulation.bands.expected, border: 'border-[#245C45]/50 ring-1 ring-[#245C45]/20' },
+              { key: 'optimistic', data: simulation.bands.optimistic, border: 'border-emerald-400/50' },
             ].map(({ key, data, border }) => (
               <div
                 key={key}
-                className={`bg-white rounded-xl p-5 border ${border} shadow-xs flex flex-col justify-between`}
+                className={`liquid-glass ios-parallax-card rounded-3xl p-5 border ${border} flex flex-col justify-between`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">

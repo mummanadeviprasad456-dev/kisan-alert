@@ -2,10 +2,16 @@ import { Request, Response } from 'express';
 import { getGeminiModel } from '../config/gemini';
 import { storageService } from '../services/storage';
 import { assessPestRisks, OfficialReference } from '../services/pestRiskEngine';
+import {
+  fetchHistoricalGdd,
+  persistPestHistorySnapshots,
+} from '../services/historicalGddService';
+import { validateLeafImageQuality } from '../services/imageQualityService';
+import { auth } from '../config/firebase';
 
 const LOW_CONFIDENCE_THRESHOLD = (() => {
   const parsed = Number(process.env.DISEASE_CONFIDENCE_THRESHOLD);
-  return Number.isFinite(parsed) && parsed > 0 && parsed <= 100 ? parsed : 65;
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 100 ? parsed : 85;
 })();
 
 const getOfficialDiseaseReferences = (cropName?: string): {
@@ -16,20 +22,29 @@ const getOfficialDiseaseReferences = (cropName?: string): {
   const baseRefs: OfficialReference[] = [
     {
       name: 'ICAR-National Research Institute for Integrated Pest Management (NRIIPM)',
+      organization: 'ICAR-NRIIPM',
+      publicationDate: 'Portal verified 2026-12-19',
       url: 'https://nriipm.res.in/',
       verifiedPortal: true,
+      supportsThreshold: false,
       scope: 'Official ICAR IPM & crop disease portal',
     },
     {
       name: 'DPPQ&S – Plant Protection & IPM Guidelines',
+      organization: 'Directorate of Plant Protection, Quarantine & Storage (Govt. of India)',
+      publicationDate: 'Portal verified 2026-12-19',
       url: 'https://ppqs.gov.in/',
       verifiedPortal: true,
+      supportsThreshold: false,
       scope: 'Ministry of Agriculture & Farmers Welfare, Govt. of India',
     },
     {
       name: 'Acharya N.G. Ranga Agricultural University (ANGRAU)',
+      organization: 'ANGRAU Andhra Pradesh',
+      publicationDate: 'Portal verified 2026-12-19',
       url: 'https://angrau.ac.in/',
       verifiedPortal: true,
+      supportsThreshold: false,
       scope: 'Andhra Pradesh State Agricultural University',
     },
   ];
@@ -39,8 +54,11 @@ const getOfficialDiseaseReferences = (cropName?: string): {
       references: [
         {
           name: 'ICAR-Indian Institute of Rice Research (IIRR)',
+          organization: 'ICAR-IIRR',
+          publicationDate: 'Portal verified 2026-12-19',
           url: 'https://icar-iirr.org/index.php/en/',
           verifiedPortal: true,
+          supportsThreshold: false,
           scope: 'Official ICAR rice disease & pest portal',
         },
         ...baseRefs,
@@ -54,8 +72,11 @@ const getOfficialDiseaseReferences = (cropName?: string): {
     references: [
       {
         name: 'Indian Council of Agricultural Research (ICAR)',
+        organization: 'ICAR',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://icar.org.in/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Official national agricultural research portal',
       },
       ...baseRefs,
@@ -271,6 +292,32 @@ export const detectDisease = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid file type. Please upload a JPG, PNG, or WebP image.' });
     }
 
+    // Server-side pixel quality gate (blur, darkness, contrast, resolution, leaf hues)
+    const quality = validateLeafImageQuality(file.buffer, file.mimetype);
+    if (!quality.passed) {
+      return res.json({
+        unclear: true,
+        lowConfidence: false,
+        qualityRejected: true,
+        qualityIssue: quality.issue,
+        qualityMetrics: quality.metrics,
+        predictionSuppressed: true,
+        confidenceThreshold: LOW_CONFIDENCE_THRESHOLD,
+        message:
+          quality.message ||
+          'The uploaded image is unclear or blurred. Please capture another clear photograph of the affected leaf.',
+        disease: 'Unclear',
+        confidence: null,
+        crop: null,
+        symptoms: [],
+        treatment: { organic: [], chemical: [] },
+        prevention: [],
+        references: [],
+        modelType: 'image-quality-gate',
+        isTrainedClassifier: false,
+      });
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       console.warn('⚠️  GEMINI_API_KEY is missing. Cannot run disease detection.');
@@ -347,28 +394,46 @@ Return ONLY valid JSON without extra commentary.`;
       !isUnclear &&
       (normalizedConfidence === null || normalizedConfidence < LOW_CONFIDENCE_THRESHOLD);
 
-    const lowConfidenceMessage = lowConfidence
-      ? `AI confidence (${normalizedConfidence !== null ? `${normalizedConfidence}%` : 'unavailable'}) is below the ${LOW_CONFIDENCE_THRESHOLD}% threshold. Please upload a clearer, closer, well-lit photo or an additional angle of the affected leaf/plant part.`
-      : undefined;
+    const suppressPrediction = isUnclear || lowConfidence;
+
+    const retryMessage = isUnclear
+      ? typeof parsed.message === 'string' && parsed.message.trim()
+        ? parsed.message
+        : 'The uploaded image is unclear or blurred. Please capture another clear photograph of the affected leaf.'
+      : lowConfidence
+        ? `Prediction confidence (${normalizedConfidence !== null ? `${normalizedConfidence}%` : 'unavailable'}) is below the ${LOW_CONFIDENCE_THRESHOLD}% minimum threshold. Please upload another clear photograph of the affected leaf.`
+        : undefined;
 
     const { references, referenceNote } = getOfficialDiseaseReferences(detectedCrop);
 
     return res.json({
       unclear: isUnclear,
       lowConfidence,
+      qualityRejected: false,
+      qualityIssue: isUnclear ? 'unclear' : null,
+      qualityMetrics: quality.metrics,
+      predictionSuppressed: suppressPrediction,
       confidenceThreshold: LOW_CONFIDENCE_THRESHOLD,
-      message: typeof parsed.message === 'string' && parsed.message.trim() ? parsed.message : lowConfidenceMessage,
-      disease: typeof parsed.disease === 'string' && parsed.disease.trim() ? parsed.disease.trim() : 'Unclear',
+      message: retryMessage,
+      disease: suppressPrediction
+        ? 'Unclear'
+        : typeof parsed.disease === 'string' && parsed.disease.trim()
+          ? parsed.disease.trim()
+          : 'Unclear',
       confidence: normalizedConfidence,
-      crop: detectedCrop,
-      symptoms: toStringArray(parsed.symptoms),
-      treatment: {
-        organic: toStringArray(parsed.treatment?.organic),
-        chemical: toStringArray(parsed.treatment?.chemical),
-      },
-      prevention: toStringArray(parsed.prevention),
-      references,
-      referenceNote,
+      crop: suppressPrediction ? null : detectedCrop,
+      symptoms: suppressPrediction ? [] : toStringArray(parsed.symptoms),
+      treatment: suppressPrediction
+        ? { organic: [], chemical: [] }
+        : {
+            organic: toStringArray(parsed.treatment?.organic),
+            chemical: toStringArray(parsed.treatment?.chemical),
+          },
+      prevention: suppressPrediction ? [] : toStringArray(parsed.prevention),
+      references: suppressPrediction ? [] : references,
+      referenceNote: suppressPrediction ? undefined : referenceNote,
+      modelType: 'gemini-vision-zero-shot',
+      isTrainedClassifier: false,
       imageUrl,
     });
   } catch (error: any) {
@@ -406,21 +471,72 @@ Return ONLY valid JSON without extra commentary.`;
 // ────────────────────────────────────────────────────────────────
 export const getPestRisk = async (req: Request, res: Response) => {
   try {
-    const { crop, growthStage, temperatures, dataWindowType } = req.body || {};
+    const { crop, growthStage, temperatures, dataWindowType, lat, lon, sowingDate, farmId } = req.body || {};
 
     if (temperatures !== undefined && !Array.isArray(temperatures)) {
       return res.status(400).json({ error: 'temperatures must be an array of { temp_max, temp_min } objects' });
     }
 
+    const parsedLat = typeof lat === 'number' ? lat : typeof lat === 'string' ? parseFloat(lat) : null;
+    const parsedLon = typeof lon === 'number' ? lon : typeof lon === 'string' ? parseFloat(lon) : null;
+    const hasCoords =
+      parsedLat !== null && Number.isFinite(parsedLat) && parsedLon !== null && Number.isFinite(parsedLon);
+
+    const historicalGdd =
+      hasCoords && typeof sowingDate === 'string' && sowingDate.trim()
+        ? await fetchHistoricalGdd({
+            lat: parsedLat,
+            lon: parsedLon,
+            sowingDate: sowingDate.trim(),
+            cropName: typeof crop === 'string' ? crop : undefined,
+          })
+        : null;
+
+    const useHistorical = Boolean(historicalGdd?.available && historicalGdd.dailyTemperatures.length > 0);
     const assessments = assessPestRisks({
       cropName: typeof crop === 'string' ? crop : undefined,
       growthStage: typeof growthStage === 'string' ? growthStage : undefined,
-      temperatures,
-      dataWindowType: dataWindowType === 'historical_series' ? 'historical_series' : 'forecast_5day',
+      temperatures: useHistorical ? historicalGdd!.dailyTemperatures : temperatures,
+      dataWindowType: useHistorical
+        ? 'historical_series'
+        : dataWindowType === 'historical_series'
+          ? 'historical_series'
+          : 'forecast_5day',
     });
+
+    // Optionally persist daily GDD snapshots in Firestore when authenticated
+    let persistedHistoryRecords = 0;
+    const authHeader = req.headers.authorization;
+    if (useHistorical && authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = await auth.verifyIdToken(authHeader.slice('Bearer '.length).trim());
+        if (decoded?.uid) {
+          persistedHistoryRecords = await persistPestHistorySnapshots({
+            farmerId: decoded.uid,
+            farmId: typeof farmId === 'string' && farmId.trim() ? farmId.trim() : 'default',
+            cropName: typeof crop === 'string' ? crop : 'Rice',
+            seriesByPest: historicalGdd!.seriesByPest,
+          });
+        }
+      } catch {
+        // Non-blocking: pest risk assessment still succeeds even if token is invalid or Firestore fails
+      }
+    }
 
     return res.json({
       assessments,
+      historicalGdd: historicalGdd
+        ? {
+            available: historicalGdd.available,
+            source: historicalGdd.source,
+            startDate: historicalGdd.startDate,
+            endDate: historicalGdd.endDate,
+            daysCount: historicalGdd.dailyTemperatures.length,
+            seriesByPest: historicalGdd.seriesByPest,
+            reason: historicalGdd.reason,
+          }
+        : null,
+      persistedHistoryRecords,
       evaluatedAt: new Date().toISOString(),
     });
   } catch (error: any) {

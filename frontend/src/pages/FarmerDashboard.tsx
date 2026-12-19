@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Cloud, Droplets, Wind, Thermometer, Sun, Upload, Send,
-  Sprout, Bug, Zap, MapPin, BarChart3, Leaf, AlertTriangle, Navigation,
-  TrendingUp, Sliders, Layers,
+  Cloud, Droplets, Wind, Thermometer, Upload, Send,
+  Sprout, Bug, Zap, MapPin, Leaf, AlertTriangle, Navigation,
+  TrendingUp, Sliders, Layers, ShieldCheck, ArrowRight,
 } from 'lucide-react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -48,15 +48,6 @@ interface WeatherData {
 const MAX_INPUT_IMAGE_BYTES = 10 * 1024 * 1024;
 const SERVERLESS_TARGET_IMAGE_BYTES = 3.5 * 1024 * 1024;
 const SERVERLESS_HARD_IMAGE_BYTES = 4.2 * 1024 * 1024;
-
-const formatForecastDate = (dateStr: string): string => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
-  const parsed = match
-    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-    : new Date(dateStr);
-  if (Number.isNaN(parsed.getTime())) return dateStr;
-  return parsed.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
-};
 
 const compressImageForUpload = async (
   file: File,
@@ -127,10 +118,42 @@ const compressImageForUpload = async (
   }
 };
 
+const STAGE_PREVENTION_KEYS: Record<string, string[]> = {
+  sowing: ['prevention_sowing_1', 'prevention_sowing_2'],
+  vegetative: ['prevention_veg_1', 'prevention_veg_2'],
+  flowering: ['prevention_flow_1', 'prevention_flow_2'],
+  grain_filling: ['prevention_grain_1', 'prevention_grain_2'],
+  maturity: ['prevention_mat_1', 'prevention_mat_2'],
+};
+
+const DEFAULT_STAGE_SEQUENCE = [
+  { stageId: 'sowing', stageNameKey: 'stage_sowing' },
+  { stageId: 'vegetative', stageNameKey: 'stage_vegetative' },
+  { stageId: 'flowering', stageNameKey: 'stage_flowering' },
+  { stageId: 'grain_filling', stageNameKey: 'stage_grain_filling' },
+  { stageId: 'maturity', stageNameKey: 'stage_maturity' },
+];
+
+const STAGE_KEY_BY_ID: Record<string, string> = {
+  sowing: 'stage_sowing',
+  vegetative: 'stage_vegetative',
+  flowering: 'stage_flowering',
+  grain_filling: 'stage_grain_filling',
+  maturity: 'stage_maturity',
+};
+
+const STAGE_RELEVANCE_KEY_BY_ID: Record<string, string> = {
+  sowing: 'stage_relevance_sowing',
+  vegetative: 'stage_relevance_vegetative',
+  flowering: 'stage_relevance_flowering',
+  grain_filling: 'stage_relevance_grain_filling',
+  maturity: 'stage_relevance_maturity',
+};
+
 const FarmerDashboard: React.FC = () => {
   const { t } = useLanguage();
   const { language } = useLanguage();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
 
   // State
   const location = useLocation();
@@ -190,7 +213,10 @@ const FarmerDashboard: React.FC = () => {
   const [diseaseResult, setDiseaseResult] = useState<any>(null);
   const [diseaseError, setDiseaseError] = useState<string | null>(null);
   const [diseaseLoading, setDiseaseLoading] = useState(false);
+  const uploadImageInputRef = useRef<HTMLInputElement | null>(null);
+  const retakePhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [pestRisks, setPestRisks] = useState<any[]>([]);
+  const [historicalGdd, setHistoricalGdd] = useState<any | null>(null);
   const [pestLoading, setPestLoading] = useState(false);
 
   // Irrigation
@@ -224,6 +250,20 @@ const FarmerDashboard: React.FC = () => {
   };
 
   useEffect(() => {
+    const handleVoiceAction = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail) return;
+      if (detail.type === 'set_crop' && typeof detail.crop === 'string') {
+        setCropName(detail.crop);
+      } else if (detail.type === 'locate_farm') {
+        requestLocation();
+      }
+    };
+    window.addEventListener('kisan:voice-action', handleVoiceAction);
+    return () => window.removeEventListener('kisan:voice-action', handleVoiceAction);
+  }, []);
+
+  useEffect(() => {
     if (gpsLoading) {
       toast.loading('Getting your location…', { id: 'gps' });
     } else {
@@ -248,6 +288,26 @@ const FarmerDashboard: React.FC = () => {
 
   const fetchWeather = async (lat: number, lng: number) => {
     setWeatherError(null);
+    if (!user) {
+      setWeather({
+        isDemo: true,
+        source: 'demo',
+        current: {
+          temp: 28.5,
+          feels_like: 30.2,
+          humidity: 64,
+          pressure: 1012,
+          wind_speed: 2.4,
+          rainfall: 0,
+          uv_index: 5,
+          description: 'partly cloudy',
+          icon: '02d',
+        },
+        forecast: [],
+        location: { name: 'Demo Farm', lat, lon: lng },
+      });
+      return;
+    }
     try {
       const res = await axios.get(`${API_URL}/weather`, { params: { lat, lon: lng } });
       setWeather(res.data);
@@ -300,6 +360,12 @@ const FarmerDashboard: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    if (!user) {
+      setPestRisks([]);
+      setHistoricalGdd(null);
+      setPestLoading(false);
+      return;
+    }
     setPestLoading(true);
     const temperatures = weather?.forecast?.map((d) => ({
       date: d.date,
@@ -307,29 +373,63 @@ const FarmerDashboard: React.FC = () => {
       temp_min: d.temp_min,
       humidity: d.humidity,
     }));
-    axios
-      .post(`${API_URL}/pest-risk`, {
-        crop: cropName,
-        growthStage,
-        temperatures: temperatures || [],
-        dataWindowType: 'forecast_5day',
-      })
-      .then((res) => {
-        if (!cancelled) setPestRisks(res.data?.assessments || []);
-      })
-      .catch(() => {
-        if (!cancelled) setPestRisks([]);
-      })
-      .finally(() => {
+    const runPestRisk = async () => {
+      try {
+        const headers: Record<string, string> = {};
+        if (user) {
+          const token = await user.getIdToken().catch(() => null);
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await axios.post(
+          `${API_URL}/pest-risk`,
+          {
+            crop: cropName,
+            growthStage,
+            temperatures: temperatures || [],
+            dataWindowType: 'forecast_5day',
+            lat: activeLocation?.lat ?? null,
+            lon: activeLocation?.lng ?? null,
+            sowingDate: sowingDate || undefined,
+          },
+          { headers }
+        );
+        if (!cancelled) {
+          setPestRisks(res.data?.assessments || []);
+          setHistoricalGdd(res.data?.historicalGdd || null);
+        }
+      } catch {
+        if (!cancelled) {
+          setPestRisks([]);
+          setHistoricalGdd(null);
+        }
+      } finally {
         if (!cancelled) setPestLoading(false);
-      });
+      }
+    };
+    void runPestRisk();
     return () => {
       cancelled = true;
     };
-  }, [cropName, growthStage, weather]);
+  }, [cropName, growthStage, weather, activeLocation?.lat, activeLocation?.lng, sowingDate, user]);
 
   const getCropRecommendation = async () => {
     setCropLoading(true);
+    if (!user) {
+      setCropResults({
+        isDemo: true,
+        recommendations: [
+          { crop: 'Rice (Paddy)', suitability: 92, season: 'Kharif', reasons: ['Demo fixture: High moisture', 'Good NPK'], tips: ['Maintain standing water', 'Split urea doses'] },
+          { crop: 'Cotton', suitability: 78, season: 'Kharif', reasons: ['Demo fixture: Good pH', 'K levels OK'], tips: ['Ensure drainage', 'Scout for bollworm'] },
+          { crop: 'Groundnut', suitability: 71, season: 'Rabi', reasons: ['Demo fixture: Moderate N', 'Well-draining'], tips: ['Apply gypsum', 'Avoid excess N'] },
+        ],
+        fertilizer: {
+          nitrogen: 'Apply 40 kg/ha additional Nitrogen',
+          phosphorus: 'Apply 15 kg/ha additional Phosphorus',
+        },
+      });
+      setCropLoading(false);
+      return;
+    }
     try {
       const res = await axios.post(`${API_URL}/ai/crop-recommendation`, {
         soil: soilData,
@@ -405,6 +505,12 @@ const FarmerDashboard: React.FC = () => {
   };
 
   const detectDisease = async () => {
+    if (!user) {
+      const msg = t('demo_mode_banner');
+      setDiseaseError(msg);
+      toast.error(msg);
+      return;
+    }
     if (!selectedImage) {
       toast.error('Please upload an image first');
       return;
@@ -420,8 +526,11 @@ const FarmerDashboard: React.FC = () => {
       formData.append('image', fileToSend);
       const res = await axios.post(`${API_URL}/ai/disease-detection`, formData);
       setDiseaseResult(res.data);
-      if (res.data?.unclear) {
-        toast.error(res.data.message || 'Image is unclear. Please upload a clearer crop or leaf photo.');
+      if (res.data?.unclear || res.data?.lowConfidence || res.data?.predictionSuppressed) {
+        toast.error(
+          res.data.message ||
+            'The uploaded image is unclear or blurred. Please capture another clear photograph of the affected leaf.'
+        );
       } else {
         toast.success('AI analysis complete');
       }
@@ -439,6 +548,21 @@ const FarmerDashboard: React.FC = () => {
   };
 
   const getIrrigation = async () => {
+    if (!user) {
+      setIrrigationResult({
+        isDemo: true,
+        recommendation: 'Demo fixture: Soil moisture is below optimal. Irrigate with 4.2mm within 24 hours.',
+        waterNeeded: 4.2, urgency: 'medium', et0: 0.52,
+        cropCoefficientKc: 1.15, etc: 0.60, waterNeededMm: 4.2,
+        totalWaterNeededLiters: Math.round(4.2 * 4046.86 * acreage),
+        currentMoisture: soilData.moisture, optimalMoisture: 60,
+        irrigationSchedule: {
+          recommendedTime: 'Early morning (6:00 AM - 8:00 AM)',
+          methodRecommended: 'Drip or controlled furrow irrigation',
+        },
+      });
+      return;
+    }
     try {
       const res = await axios.post(`${API_URL}/weather/irrigation`, {
         soilMoisture: soilData.moisture,
@@ -473,148 +597,248 @@ const FarmerDashboard: React.FC = () => {
     critical: 'text-red-700 bg-red-50 border-red-200',
   };
 
+  const isDashboardHome = path === 'dashboard' || path === 'overview';
+
   return (
     <div className="space-y-6 pt-2">
-      {/* Welcome Header */}
-      <div className="bg-white rounded-xl border border-[#E5E9E5] p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold text-[#252B27] tracking-tight">
-            {t('welcome_farmer')}, {profile?.name || 'Farmer'}
-          </h2>
-          <p className="text-[#788078] text-sm mt-0.5">
-            AI-powered insights for your farm • {new Date().toLocaleDateString()}
-          </p>
+      {!user && (
+        <div className="rounded-2xl border border-amber-300/60 bg-amber-500/10 backdrop-blur-md px-4 py-3 text-xs font-medium text-amber-900 flex items-center gap-2">
+          <AlertTriangle size={15} className="shrink-0 text-amber-700" />
+          <span>{t('demo_mode_banner')}</span>
         </div>
-        <span className="text-xs font-medium px-3 py-1 rounded-md bg-[#EDF3F0] text-[#245C45] border border-[#245C45]/20">
-          Active Crop: {cropName} ({acreage} ac)
-        </span>
-      </div>
+      )}
+      {isDashboardHome && (
+        <>
+          {/* Asymmetric iOS Liquid Glass Hero Banner */}
+          <div className="liquid-glass-elevated rounded-[28px] p-6 sm:p-7 relative overflow-hidden">
+            <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl pointer-events-none" />
+            <div className="relative flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#245C45]/80 mb-1">
+                  Kisan Alert • {new Date().toLocaleDateString()}
+                </p>
+                <h2 className="text-2xl font-bold text-[#1A201C] tracking-tight">
+                  {t('welcome_farmer')}, {profile?.name || 'Farmer'}
+                </h2>
+                <p className="text-[#5C665E] text-sm mt-1">
+                  {t('hero_subtitle')}
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-semibold px-3.5 py-2 rounded-full bg-emerald-500/12 text-[#1D4B38] border border-emerald-500/25 shadow-xs backdrop-blur-md">
+                  {t('active_crop')}: {cropName} ({acreage} ac)
+                </span>
+              </div>
+            </div>
+          </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatsCard title={t('temperature')} value={`${weather?.current.temp?.toFixed(1) || '--'}°C`} icon={<Thermometer size={18} />} color="amber" trend="up" trendValue="+2°" />
-        <StatsCard title={t('humidity')} value={`${weather?.current.humidity || '--'}%`} icon={<Droplets size={18} />} color="blue" />
-        <StatsCard title={t('wind_speed')} value={`${weather?.current.wind_speed?.toFixed(1) || '--'} m/s`} icon={<Wind size={18} />} color="purple" />
-        <StatsCard title={t('rainfall')} value={`${weather?.current.rainfall?.toFixed(1) || '0'} mm`} icon={<Cloud size={18} />} color="emerald" />
-      </div>
+          {weatherError && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-red-300/60 bg-red-500/10 backdrop-blur-md p-3.5 text-xs text-red-800">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{weatherError}</span>
+            </div>
+          )}
 
-      {/* Section Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-        {[
-          { id: 'overview', icon: BarChart3, label: t('weather') },
-          { id: 'crop', icon: Sprout, label: t('crop_recommendation') },
-          { id: 'disease', icon: Bug, label: t('disease_detection') },
-          { id: 'irrigation', icon: Droplets, label: t('irrigation') },
-          { id: 'market', icon: TrendingUp, label: t('market_harvest') || 'Market & Harvest' },
-          { id: 'scenario', icon: Sliders, label: t('scenario_planner') || 'Scenario Planner' },
-          { id: 'advisory', icon: Send, label: t('advisories') },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => navigate(tab.id === 'overview' ? '/dashboard' : `/dashboard/${tab.id}`)}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors border focus:outline-none focus:ring-2 focus:ring-[#245C45]/30 ${
-              activeSection === tab.id
-                ? 'bg-[#245C45] text-white border-[#245C45]'
-                : 'bg-white text-[#788078] border-[#E5E9E5] hover:text-[#252B27]'
-            }`}
-          >
-            <tab.icon size={15} />
-            {tab.label}
-          </button>
-        ))}
-      </div>
+          {/* Quick Stats */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatsCard title={t('temperature')} value={`${weather?.current.temp?.toFixed(1) || '--'}°C`} icon={<Thermometer size={18} />} color="amber" trend="up" trendValue="+2°" />
+            <StatsCard title={t('humidity')} value={`${weather?.current.humidity || '--'}%`} icon={<Droplets size={18} />} color="blue" />
+            <StatsCard title={t('wind_speed')} value={`${weather?.current.wind_speed?.toFixed(1) || '--'} m/s`} icon={<Wind size={18} />} color="purple" />
+            <StatsCard title={t('rainfall')} value={`${weather?.current.rainfall?.toFixed(1) || '0'} mm`} icon={<Cloud size={18} />} color="emerald" />
+          </div>
 
-      {/* ─── WEATHER / OVERVIEW SECTION ──────────────────────── */}
-      {activeSection === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Map */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
-                <MapPin size={17} className="text-[#245C45]" /> {t('select_location')}
-              </h3>
+          {/* Floating Segmented Capsule Tabs */}
+          <div className="liquid-glass-subtle rounded-full p-1.5 flex gap-1.5 overflow-x-auto scrollbar-hide">
+            {[
+              { id: 'crop', icon: Sprout, label: t('crop_recommendation') },
+              { id: 'disease', icon: Bug, label: t('disease_detection') },
+              { id: 'irrigation', icon: Droplets, label: t('irrigation') },
+              { id: 'market', icon: TrendingUp, label: t('market_harvest') || 'Market & Harvest' },
+              { id: 'scenario', icon: Sliders, label: t('scenario_planner') || 'Scenario Planner' },
+              { id: 'advisory', icon: Send, label: t('advisories') },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => navigate(tab.id === 'overview' ? '/dashboard' : `/dashboard/${tab.id}`)}
+                className={`ios-pressable flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all focus:outline-none ${
+                  activeSection === tab.id
+                    ? 'bg-[#245C45] text-white shadow-sm'
+                    : 'text-[#5C665E] hover:text-[#1A201C] hover:bg-white/60'
+                }`}
+              >
+                <tab.icon size={15} />
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* ─── CROP STAGE CARE & FARM MAP OVERVIEW SECTION ─────── */}
+      {activeSection === 'overview' && (() => {
+        const stagesList = stageEstimate?.stages?.length ? stageEstimate.stages : DEFAULT_STAGE_SEQUENCE;
+        const currentIdx = stagesList.findIndex((s: any) => s.stageId === growthStage);
+        const currentStageObj = currentIdx >= 0 ? stagesList[currentIdx] : stageEstimate?.estimatedStage;
+        const upcomingStageObj =
+          currentIdx >= 0 && currentIdx < stagesList.length - 1 ? stagesList[currentIdx + 1] : null;
+        const hostPestMeasures = pestRisks
+          .filter((p) => p.isHostCropMatch && Array.isArray(p.preventiveRecommendations))
+          .flatMap((p) => p.preventiveRecommendations)
+          .slice(0, 2);
+        const stageMeasureKeys = STAGE_PREVENTION_KEYS[growthStage] || STAGE_PREVENTION_KEYS.vegetative;
+        const stageMeasures = stageMeasureKeys.map((k) => t(k));
+        const preventionList = (language === 'en' ? [...hostPestMeasures, ...stageMeasures] : stageMeasures).slice(0, 3);
+        const currentStageId = currentStageObj?.stageId || growthStage;
+        const upcomingStageId = upcomingStageObj?.stageId;
+        const localizedCurrentStageName =
+          (STAGE_KEY_BY_ID[currentStageId] ? t(STAGE_KEY_BY_ID[currentStageId]) : null) ||
+          currentStageObj?.stageName ||
+          growthStage;
+        const localizedCurrentRelevance =
+          STAGE_RELEVANCE_KEY_BY_ID[currentStageId]
+            ? t(STAGE_RELEVANCE_KEY_BY_ID[currentStageId])
+            : currentStageObj?.harvestRelevance;
+        const localizedUpcomingStageName = upcomingStageObj
+          ? (upcomingStageId && STAGE_KEY_BY_ID[upcomingStageId]
+              ? t(STAGE_KEY_BY_ID[upcomingStageId])
+              : upcomingStageObj.stageName)
+          : t('harvest_cycle_complete');
+
+        return (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Active Crop & Stage Care Card */}
+          <div className="lg:col-span-4 liquid-glass-elevated rounded-[28px] p-5 sm:p-6 space-y-4 relative overflow-hidden">
+            <div className="absolute -right-10 -top-10 w-36 h-36 rounded-full bg-emerald-400/15 blur-2xl pointer-events-none" />
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#245C45] to-[#1D4B38] text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Sprout size={20} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#245C45]/80">
+                    {t('present_crop')}
+                  </p>
+                  <h3 className="text-lg font-bold text-[#1A201C] truncate">
+                    {cropName} <span className="text-xs font-medium text-[#5C665E]">({acreage} ac)</span>
+                  </h3>
+                </div>
+              </div>
+              {typeof stageEstimate?.daysAfterSowing === 'number' && (
+                <span className="shrink-0 px-3 py-1 rounded-full bg-emerald-500/12 text-[#1D4B38] border border-emerald-500/20 text-xs font-bold tabular-nums">
+                  {t('day_label')} {stageEstimate.daysAfterSowing}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Present Stage */}
+              <div className="liquid-glass-subtle rounded-2xl p-3.5">
+                <p className="text-[10px] uppercase tracking-wider text-[#5C665E] font-semibold mb-0.5">
+                  {t('present_crop_stage')}
+                </p>
+                <p className="text-sm font-bold text-[#245C45]">
+                  {localizedCurrentStageName}
+                </p>
+                {localizedCurrentRelevance && (
+                  <p className="text-[11px] text-[#5C665E] mt-1 leading-relaxed">
+                    {localizedCurrentRelevance}
+                  </p>
+                )}
+              </div>
+
+              {/* Upcoming Stage */}
+              <div className="liquid-glass-subtle rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-[#5C665E] font-semibold mb-0.5">
+                    {t('upcoming_stage')}
+                  </p>
+                  <p className="text-xs font-semibold text-[#1A201C] truncate">
+                    {localizedUpcomingStageName}
+                  </p>
+                  {upcomingStageObj?.startDay !== undefined && (
+                    <p className="text-[10px] text-[#5C665E] mt-0.5 font-mono">
+                      {t('starts_around_day')} {upcomingStageObj.startDay}
+                    </p>
+                  )}
+                </div>
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-[#245C45] flex items-center justify-center shrink-0">
+                  <ArrowRight size={15} />
+                </div>
+              </div>
+
+              {/* Prevention Measures */}
+              <div className="liquid-glass-subtle rounded-2xl p-3.5 space-y-2">
+                <p className="text-[10px] uppercase tracking-wider text-[#245C45] font-semibold flex items-center gap-1.5">
+                  <ShieldCheck size={13} /> {t('prevention_this_stage')}
+                </p>
+                <ul className="space-y-1.5">
+                  {preventionList.map((measure, idx) => (
+                    <li key={idx} className="text-xs text-[#1A201C] leading-relaxed flex items-start gap-1.5">
+                      <span className="text-[#245C45] font-bold mt-0.5">•</span>
+                      <span>{measure}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          {/* iOS Maps-style Glass Frame */}
+          <div className="lg:col-span-8 liquid-glass rounded-[28px] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
+                  <MapPin size={17} className="text-[#245C45]" /> {t('select_location')}
+                </h3>
+                <p className="text-xs text-[#5C665E] mt-0.5">
+                  {t('map_helper_desc')}
+                </p>
+              </div>
               <button
                 onClick={handleLocateMe}
                 disabled={gpsLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#EDF3F0] text-[#245C45] border border-[#245C45]/20 hover:bg-[#245C45] hover:text-white transition-colors disabled:opacity-50"
+                className="ios-pressable flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#245C45]/10 text-[#1D4B38] border border-[#245C45]/20 hover:bg-[#245C45] hover:text-white transition-all disabled:opacity-50"
               >
                 <Navigation size={13} className={gpsLoading ? 'animate-pulse' : ''} />
-                {gpsLoading ? 'Locating…' : 'Locate Me'}
+                {gpsLoading ? t('locating') : t('locate_me')}
               </button>
             </div>
             {gpsError && (
-              <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <div className="mb-3 flex items-center gap-2 rounded-2xl border border-amber-300/60 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900">
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>{gpsError}</span>
               </div>
             )}
-            <FarmMap
-              onLocationSelect={handleLocationSelect}
-              initialLat={activeLocation?.lat}
-              initialLng={activeLocation?.lng}
-              currentLocation={gpsPosition}
-              onLocateMe={handleLocateMe}
-              locating={gpsLoading}
-              height="350px"
-            />
-          </div>
-
-          {/* 5-Day Forecast */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
-                <Sun size={17} className="text-amber-600" /> {t('forecast')}
-              </h3>
-              {(weather?.isDemo || weather?.source === 'demo') && (
-                <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                  DEMO DATA
-                </span>
-              )}
+            <div className="rounded-2xl overflow-hidden border border-white/60 shadow-inner">
+              <FarmMap
+                onLocationSelect={handleLocationSelect}
+                initialLat={activeLocation?.lat}
+                initialLng={activeLocation?.lng}
+                currentLocation={gpsPosition}
+                onLocateMe={handleLocateMe}
+                locating={gpsLoading}
+                height="360px"
+              />
             </div>
-            {weatherError ? (
-              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-700">
-                <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-                <span>{weatherError}</span>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {weather?.forecast.map((day, i) => (
-                  <div key={i} className="flex items-center justify-between bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-3 hover:bg-[#EDF3F0]/50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="text-xl">
-                        {day.description.includes('rain') ? '🌧️' : day.description.includes('cloud') ? '⛅' : '☀️'}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-[#252B27]">{formatForecastDate(day.date)}</p>
-                        <p className="text-xs text-[#788078] capitalize">{day.description}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-[#252B27]">{day.temp_max.toFixed(0)}° / {day.temp_min.toFixed(0)}°</p>
-                      <p className="text-xs text-[#245C45] font-medium">Rain {day.rain_chance}%</p>
-                    </div>
-                  </div>
-                )) || <p className="text-[#788078] text-sm">Loading forecast...</p>}
-              </div>
-            )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ─── CROP RECOMMENDATION (BEFORE PLANTING) & GROWTH STAGE (AFTER PLANTING) ────── */}
       {activeSection === 'crop' && (
         <div className="space-y-6">
-          {/* 1. BEFORE PLANTING: Crop Recommendation */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Soil & Pre-Planting Input Form */}
-            <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-              <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-[#E5E9E5]">
+          {/* 1. BEFORE PLANTING: 5/7 Asymmetric Inspector + Spotlight */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Soil & Pre-Planting Inspector */}
+            <div className="lg:col-span-5 liquid-glass rounded-[26px] p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-black/[0.06]">
                 <div>
-                  <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
-                    <Leaf size={17} className="text-[#245C45]" /> Crop Recommendation (Before Planting)
+                  <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
+                    <Leaf size={17} className="text-[#245C45]" /> {t('crop_rec_before_planting')}
                   </h3>
-                  <p className="text-xs text-[#788078] mt-0.5">
-                    Uses soil nutrients, pH, moisture, water availability, weather, and location — no growth stage required.
+                  <p className="text-xs text-[#5C665E] mt-0.5">
+                    {t('crop_rec_helper_desc')}
                   </p>
                 </div>
               </div>
@@ -628,8 +852,8 @@ const FarmerDashboard: React.FC = () => {
                 ].map((field) => (
                   <div key={field.key}>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="text-[#788078] font-medium">{field.label}</span>
-                      <span className="text-[#245C45] font-semibold font-mono">{(soilData as any)[field.key]}</span>
+                      <span className="text-[#5C665E] font-medium">{field.label}</span>
+                      <span className="text-[#245C45] font-semibold font-mono tabular-nums">{(soilData as any)[field.key]}</span>
                     </div>
                     <input
                       type="range"
@@ -644,13 +868,13 @@ const FarmerDashboard: React.FC = () => {
                 ))}
 
                 <div>
-                  <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                  <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
                     Water Availability (Optional)
                   </label>
                   <select
                     value={waterAvailability}
                     onChange={(e) => setWaterAvailability(e.target.value)}
-                    className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                    className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2.5 text-[#1A201C] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
                   >
                     <option value="not_specified">Not specified</option>
                     <option value="Abundant (Canal / Borewell)">Abundant (Canal / Borewell)</option>
@@ -659,15 +883,15 @@ const FarmerDashboard: React.FC = () => {
                   </select>
                 </div>
 
-                <div className="bg-[#F7F8F6] rounded-lg p-3 border border-[#E5E9E5] text-xs text-[#788078] space-y-1">
+                <div className="liquid-glass-subtle rounded-2xl p-3.5 text-xs text-[#5C665E] space-y-1">
                   <p>
-                    <strong className="text-[#252B27]">Location:</strong>{' '}
+                    <strong className="text-[#1A201C]">Location:</strong>{' '}
                     {activeLocation
                       ? `${activeLocation.lat.toFixed(3)}, ${activeLocation.lng.toFixed(3)}${weather?.location?.name ? ` (${weather.location.name})` : ''}`
                       : 'Not set (select on Weather & Map tab)'}
                   </p>
                   <p>
-                    <strong className="text-[#252B27]">Weather:</strong>{' '}
+                    <strong className="text-[#1A201C]">Weather:</strong>{' '}
                     {weather?.current
                       ? `${weather.current.temp.toFixed(1)}°C, ${weather.current.humidity}% humidity, ${weather.current.rainfall.toFixed(1)} mm rain`
                       : 'Unavailable'}
@@ -677,7 +901,7 @@ const FarmerDashboard: React.FC = () => {
                 <button
                   onClick={getCropRecommendation}
                   disabled={cropLoading}
-                  className="w-full mt-2 bg-[#245C45] hover:bg-[#1D4B38] text-white font-medium text-sm py-2.5 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="ios-pressable w-full mt-2 bg-[#245C45] hover:bg-[#1D4B38] text-white font-semibold text-sm py-3 rounded-full shadow-sm transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {cropLoading ? (
                     <div className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
@@ -691,15 +915,15 @@ const FarmerDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Results */}
-            <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-              <h3 className="text-base font-semibold text-[#252B27] mb-4">AI {t('crop_recommendation')}</h3>
+            {/* Results Spotlight */}
+            <div className="lg:col-span-7 liquid-glass rounded-[26px] p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-[#1A201C] mb-4">AI {t('crop_recommendation')}</h3>
               {cropResults ? (
                 <div className="space-y-3.5">
                   {cropResults.recommendations?.map((rec: any, i: number) => (
-                    <div key={i} className="bg-[#F7F8F6] rounded-xl p-4 border border-[#E5E9E5]">
+                    <div key={i} className="liquid-glass-subtle ios-parallax-card rounded-2xl p-4">
                       <div className="flex items-center justify-between mb-1.5">
-                        <h4 className="font-semibold text-sm text-[#252B27]">
+                        <h4 className="font-semibold text-sm text-[#1A201C]">
                           #{i + 1} {rec.crop}
                         </h4>
                         <span className={`text-xs font-semibold px-2 py-0.5 rounded-md border ${
@@ -736,54 +960,54 @@ const FarmerDashboard: React.FC = () => {
 
                   {/* Fertilizer Plan */}
                   {cropResults.fertilizer && (
-                    <div className="bg-[#EDF3F0] rounded-xl p-4 border border-[#245C45]/20">
-                      <h4 className="font-semibold text-xs uppercase tracking-wider text-[#245C45] mb-2 flex items-center gap-1.5">
+                    <div className="bg-emerald-500/10 backdrop-blur-md rounded-2xl p-4 border border-emerald-500/20">
+                      <h4 className="font-semibold text-xs uppercase tracking-wider text-[#1D4B38] mb-2 flex items-center gap-1.5">
                         <Zap size={14} /> {t('fertilizer_plan')}
                       </h4>
                       {Object.entries(cropResults.fertilizer).map(([key, val]) => (
-                        <p key={key} className="text-xs text-[#252B27] mb-1">• {val as string}</p>
+                        <p key={key} className="text-xs text-[#1A201C] mb-1">• {val as string}</p>
                       ))}
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-64 text-[#788078]">
+                <div className="flex flex-col items-center justify-center h-64 text-[#5C665E]">
                   <Sprout size={40} className="mb-3 opacity-40 text-[#245C45]" />
-                  <p className="text-sm">Enter soil data and click to get AI recommendations</p>
+                  <p className="text-sm">{t('crop_rec_empty_prompt')}</p>
                 </div>
               )}
             </div>
           </div>
 
           {/* 2. AFTER PLANTING: Active Crop & Growth Stage Tracker */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-[#E5E9E5]">
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-black/[0.06]">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-[#EDF3F0] text-[#245C45] flex items-center justify-center">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/12 text-[#245C45] flex items-center justify-center border border-emerald-500/20">
                   <Layers size={18} />
                 </div>
                 <div>
-                  <h3 className="text-base font-semibold text-[#252B27]">Active Crop &amp; Growth Stage (After Planting)</h3>
-                  <p className="text-xs text-[#788078]">
-                    Select your planted crop and sowing date to estimate its current growth stage for irrigation, harvest, and advisory guidance.
+                  <h3 className="text-base font-semibold text-[#1A201C]">{t('active_crop_after_planting')}</h3>
+                  <p className="text-xs text-[#5C665E]">
+                    {t('active_crop_helper_desc')}
                   </p>
                 </div>
               </div>
-              <span className="text-xs font-mono bg-[#EDF3F0] text-[#245C45] px-3 py-1 rounded-md border border-[#245C45]/20 font-medium">
-                Total Working Capital: ₹{inputCosts.totalInputCost.toLocaleString()}
+              <span className="text-xs font-mono bg-emerald-500/10 text-[#1D4B38] px-3.5 py-1.5 rounded-full border border-emerald-500/20 font-semibold tabular-nums">
+                {t('total_working_capital')}: ₹{inputCosts.totalInputCost.toLocaleString()}
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-5">
               {/* Planted Crop Selector */}
               <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
                   Planted {t('crop_name')}
                 </label>
                 <select
                   value={cropName}
                   onChange={(e) => setCropName(e.target.value)}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                  className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2.5 text-[#1A201C] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
                 >
                   <option value="Rice">Rice (Paddy)</option>
                   <option value="Cotton">Cotton</option>
@@ -797,26 +1021,26 @@ const FarmerDashboard: React.FC = () => {
 
               {/* Sowing Date */}
               <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
                   Sowing Date
                 </label>
                 <input
                   type="date"
                   value={sowingDate}
                   onChange={(e) => setSowingDate(e.target.value)}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                  className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2.5 text-[#1A201C] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
                 />
               </div>
 
               {/* Growth Stage (Estimated or Manual) */}
               <div>
-                <label className="block text-xs font-medium text-[#252B27] mb-1.5">
+                <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
                   {t('growth_stage')} {stageEstimate?.status === 'estimated' ? '(Auto-Estimated)' : '(Manual)'}
                 </label>
                 <select
                   value={growthStage}
                   onChange={(e) => setGrowthStage(e.target.value)}
-                  className="w-full bg-white border border-[#E5E9E5] rounded-lg px-3.5 py-2.5 text-[#252B27] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/20 focus:border-[#245C45]"
+                  className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2.5 text-[#1A201C] text-sm focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
                 >
                   {(stageEstimate?.stages || [
                     { stageId: 'sowing', stageName: 'Sowing & Germination', cropCoefficientKc: 0.45 },
@@ -976,31 +1200,51 @@ const FarmerDashboard: React.FC = () => {
       {activeSection === 'disease' && (
         <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Upload */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
+          {/* iOS Camera Viewfinder Upload */}
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-[#1A201C] mb-4 flex items-center gap-2">
               <Bug size={17} className="text-[#245C45]" /> {t('upload_image')}
             </h3>
-            <label className="block w-full cursor-pointer">
-              <div className={`border-2 border-dashed rounded-xl p-8 text-center transition-colors bg-[#F7F8F6] ${
-                imagePreview ? 'border-[#245C45]/40' : 'border-[#E5E9E5] hover:border-[#245C45]/40'
+            <label className="block w-full cursor-pointer group">
+              <div className={`relative border-2 border-dashed rounded-3xl p-6 sm:p-8 text-center transition-all bg-white/45 backdrop-blur-md ${
+                imagePreview ? 'border-[#245C45]/45' : 'border-black/15 group-hover:border-[#245C45]/50'
               }`}>
+                <span className="pointer-events-none absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-[#245C45]/50 rounded-tl-md" />
+                <span className="pointer-events-none absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-[#245C45]/50 rounded-tr-md" />
+                <span className="pointer-events-none absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-[#245C45]/50 rounded-bl-md" />
+                <span className="pointer-events-none absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-[#245C45]/50 rounded-br-md" />
                 {imagePreview ? (
-                  <img src={imagePreview} alt="Preview" className="w-full h-64 object-cover rounded-lg" />
+                  <img src={imagePreview} alt="Preview" className="w-full h-64 object-cover rounded-2xl shadow-sm" />
                 ) : (
-                  <div className="flex flex-col items-center text-[#788078]">
-                    <Upload size={36} className="mb-3 opacity-60 text-[#245C45]" />
-                    <p className="text-sm font-medium text-[#252B27]">Click or drag an image here</p>
-                    <p className="text-xs mt-1">JPG, PNG, WebP up to 10MB</p>
+                  <div className="flex flex-col items-center text-[#5C665E] py-6">
+                    <div className="w-14 h-14 rounded-2xl bg-emerald-500/12 text-[#245C45] flex items-center justify-center mb-3">
+                      <Upload size={26} />
+                    </div>
+                    <p className="text-sm font-semibold text-[#1A201C]">Click or drag a leaf photo</p>
+                    <p className="text-xs mt-1">JPG, PNG, WebP up to 10MB • Clear, well-lit focus</p>
                   </div>
                 )}
               </div>
-              <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+              <input
+                ref={uploadImageInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+              <input
+                ref={retakePhotoInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleImageUpload}
+                className="hidden"
+              />
             </label>
             <button
               onClick={detectDisease}
-              disabled={diseaseLoading || !selectedImage}
-              className="w-full mt-4 bg-[#245C45] hover:bg-[#1D4B38] text-white font-medium text-sm py-2.5 rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+              disabled={diseaseLoading || !selectedImage || !user}
+              className="ios-pressable w-full mt-4 bg-[#245C45] hover:bg-[#1D4B38] text-white font-semibold text-sm py-3 rounded-full shadow-sm transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {diseaseLoading ? (
                 <div className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
@@ -1013,24 +1257,56 @@ const FarmerDashboard: React.FC = () => {
             </button>
           </div>
 
-          {/* Results */}
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4">AI-Assisted Disease Suggestion</h3>
+          {/* Results Diagnostic Sheet */}
+          <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-[#1A201C] mb-4">{t('disease_suggestion_heading')}</h3>
             {diseaseError && (
-              <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              <div className="mb-4 flex items-start gap-2 rounded-2xl border border-red-300/60 bg-red-500/10 backdrop-blur-md p-3.5 text-xs text-red-800">
                 <AlertTriangle size={15} className="shrink-0 mt-0.5" />
                 <span>{diseaseError}</span>
               </div>
             )}
             {diseaseResult ? (
-              diseaseResult.unclear ? (
-                <div className="rounded-xl p-4 border border-amber-200 bg-amber-50 space-y-2">
-                  <h4 className="font-semibold text-sm text-amber-800 flex items-center gap-2">
-                    <AlertTriangle size={15} /> Image Unclear
+              diseaseResult.unclear || diseaseResult.lowConfidence || diseaseResult.predictionSuppressed ? (
+                <div className="rounded-2xl p-4 border border-amber-300/60 bg-amber-500/10 backdrop-blur-md space-y-3">
+                  <h4 className="font-semibold text-sm text-amber-900 flex items-center gap-2">
+                    <AlertTriangle size={15} className="shrink-0" />
+                    {diseaseResult.lowConfidence && !diseaseResult.unclear
+                      ? `Low Confidence (${diseaseResult.confidence ?? '--'}% < ${diseaseResult.confidenceThreshold ?? 85}%)`
+                      : 'Image Unclear or Blurred'}
                   </h4>
-                  <p className="text-xs text-amber-900">
-                    {diseaseResult.message || 'Could not clearly identify a crop or leaf in this image. Please upload a well-lit, close-up photo of the affected leaf.'}
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    {diseaseResult.message ||
+                      'The uploaded image is unclear or blurred. Please capture another clear photograph of the affected leaf.'}
                   </p>
+                  <div className="rounded-lg bg-white/80 border border-amber-200/80 p-3">
+                    <p className="text-[11px] font-semibold text-[#252B27] mb-1.5">
+                      Photo Capture Instructions:
+                    </p>
+                    <ul className="space-y-1 text-[11px] text-[#252B27]">
+                      <li>• Capture the complete leaf.</li>
+                      <li>• Use sufficient natural lighting.</li>
+                      <li>• Keep the camera focused on the leaf.</li>
+                      <li>• Avoid shadows and blurry photographs.</li>
+                      <li>• Keep the affected portion clearly visible.</li>
+                    </ul>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => retakePhotoInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#245C45] hover:bg-[#1D4B38] text-white transition-colors"
+                    >
+                      Retake Photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => uploadImageInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#252B27] transition-colors"
+                    >
+                      Upload Another Image
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -1041,21 +1317,28 @@ const FarmerDashboard: React.FC = () => {
                   }`}>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <h4 className="font-semibold text-base text-[#252B27]">{diseaseResult.disease}</h4>
-                      {typeof diseaseResult.confidence === 'number' && (
-                        <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${
-                          diseaseResult.confidence >= 80
-                            ? 'bg-white text-[#245C45] border-[#245C45]/20'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}>
-                          {diseaseResult.confidence}% {t('confidence')}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {typeof diseaseResult.confidence === 'number' && (
+                          <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${
+                            diseaseResult.confidence >= 80
+                              ? 'bg-white text-[#245C45] border-[#245C45]/20'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {diseaseResult.confidence}% {t('confidence')}
+                          </span>
+                        )}
+                        {diseaseResult.isTrainedClassifier === false && (
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-white text-[#788078] border border-[#E5E9E5]">
+                            Zero-Shot AI Vision
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {diseaseResult.crop && (
                       <p className="text-xs text-[#788078]">Crop: <strong className="text-[#252B27]">{diseaseResult.crop}</strong></p>
                     )}
                     <p className="text-[11px] text-[#788078] mt-2">
-                      AI-assisted suggestion only — not a confirmed diagnosis. Consult an agricultural expert before applying treatments.
+                      AI-assisted suggestion only (model confidence is not test-set accuracy) — not a confirmed diagnosis. Consult an agricultural expert before applying treatments.
                     </p>
                   </div>
 
@@ -1149,45 +1432,45 @@ const FarmerDashboard: React.FC = () => {
             ) : (
               <div className="flex flex-col items-center justify-center h-64 text-[#788078]">
                 <Bug size={40} className="mb-3 opacity-40 text-[#245C45]" />
-                <p className="text-sm">Upload a crop image for AI disease analysis</p>
+                <p className="text-sm">{t('disease_empty_prompt')}</p>
               </div>
             )}
           </div>
         </div>
 
         {/* Degree-Day Based Pest Risk Prediction */}
-        <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-[#E5E9E5]">
+        <div className="liquid-glass rounded-[28px] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-black/[0.06]">
             <div>
-              <h3 className="text-base font-semibold text-[#252B27] flex items-center gap-2">
-                <AlertTriangle size={17} className="text-[#245C45]" /> Degree-Day Pest Risk Prediction
+              <h3 className="text-base font-semibold text-[#1A201C] flex items-center gap-2">
+                <AlertTriangle size={17} className="text-[#245C45]" /> {t('pest_risk_heading')}
               </h3>
-              <p className="text-xs text-[#788078] mt-0.5">
+              <p className="text-xs text-[#5C665E] mt-0.5">
                 Rule-based thermal accumulation for {cropName} ({growthStage}) using available weather temperatures — not a confirmed infestation.
               </p>
             </div>
-            <span className="text-[11px] font-mono bg-[#EDF3F0] text-[#245C45] px-2.5 py-1 rounded-md border border-[#245C45]/20">
+            <span className="text-[11px] font-mono bg-emerald-500/10 text-[#1D4B38] px-3 py-1 rounded-full border border-emerald-500/20">
               DD = max(0, (Tmax + Tmin)/2 − Tbase)
             </span>
           </div>
 
           {pestLoading ? (
-            <p className="text-xs text-[#788078]">Calculating degree-day pest risk...</p>
+            <p className="text-xs text-[#5C665E]">Calculating degree-day pest risk...</p>
           ) : pestRisks.length === 0 ? (
-            <p className="text-xs text-[#788078]">Pest risk assessment is currently unavailable.</p>
+            <p className="text-xs text-[#5C665E]">Pest risk assessment is currently unavailable.</p>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {pestRisks.map((pest) => {
                 const badgeClass =
                   pest.riskLevel === 'High'
-                    ? 'bg-red-50 text-red-700 border-red-200'
+                    ? 'bg-red-500/10 text-red-700 border-red-400/30'
                     : pest.riskLevel === 'Moderate'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      ? 'bg-amber-500/10 text-amber-800 border-amber-400/30'
                       : pest.riskLevel === 'Low'
-                        ? 'bg-[#EDF3F0] text-[#245C45] border-[#245C45]/20'
-                        : 'bg-[#F7F8F6] text-[#788078] border-[#E5E9E5]';
+                        ? 'bg-emerald-500/10 text-[#1D4B38] border-emerald-500/25'
+                        : 'bg-white/60 text-[#5C665E] border-black/10';
                 return (
-                  <div key={pest.pestId} className="bg-[#F7F8F6] border border-[#E5E9E5] rounded-xl p-4 space-y-3">
+                  <div key={pest.pestId} className="liquid-glass-subtle ios-parallax-card rounded-2xl p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <h4 className="font-semibold text-sm text-[#252B27]">
@@ -1197,7 +1480,7 @@ const FarmerDashboard: React.FC = () => {
                         <p className="text-xs text-[#788078] mt-0.5">
                           Affected Crop: <strong className="text-[#252B27]">{pest.affectedCrop}</strong>
                           {pest.isHostCropMatch && (
-                            <span className="ml-2 text-[11px] text-[#245C45] font-medium">• Matches Active Crop</span>
+                            <span className="ml-2 text-[11px] text-[#245C45] font-medium">• {t('matches_active_crop')}</span>
                           )}
                         </p>
                       </div>
@@ -1241,6 +1524,28 @@ const FarmerDashboard: React.FC = () => {
                     </div>
 
                     <div className="pt-2 border-t border-[#E5E9E5] space-y-1">
+                      {historicalGdd?.available && historicalGdd?.seriesByPest?.[pest.pestId]?.series?.length > 0 && (
+                        <div className="mb-2 rounded-lg bg-white border border-[#E5E9E5] p-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-[#245C45]">
+                              Sowing-to-Date GDD Trend ({historicalGdd.startDate} → {historicalGdd.endDate})
+                            </span>
+                            <span className="font-mono text-[#252B27]">
+                              {historicalGdd.seriesByPest[pest.pestId].totalCumulativeDD} °D ({historicalGdd.seriesByPest[pest.pestId].daysEvaluated}d)
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {historicalGdd.seriesByPest[pest.pestId].series.slice(-5).map((pt: any) => (
+                              <span
+                                key={pt.date}
+                                className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#F7F8F6] border border-[#E5E9E5] text-[#252B27]"
+                              >
+                                {pt.date.slice(5)}: {pt.cumulativeDD}°D ({pt.riskLevel})
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <p className="text-[11px] text-[#788078]">
                         <strong className="text-[#252B27]">Threshold Reference:</strong> {pest.thresholdReference}
                       </p>
@@ -1269,51 +1574,118 @@ const FarmerDashboard: React.FC = () => {
 
       {/* ─── IRRIGATION SECTION ───────────────────────────────── */}
       {activeSection === 'irrigation' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
-            <h3 className="text-base font-semibold text-[#252B27] mb-4 flex items-center gap-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 liquid-glass rounded-[28px] p-5 sm:p-6">
+            <h3 className="text-base font-semibold text-[#1A201C] mb-4 flex items-center gap-2">
               <Droplets size={17} className="text-[#245C45]" /> {t('irrigation')}
             </h3>
             <div className="space-y-4 mb-5">
-              <div>
-                <label className="text-xs font-medium text-[#788078]">{t('soil_moisture')}</label>
-                <div className="mt-2 relative h-3 bg-[#E5E9E5] rounded-full overflow-hidden">
+              {/* Planted Crop & Sowing Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
+                    Planted {t('crop_name')}
+                  </label>
+                  <select
+                    value={cropName}
+                    onChange={(e) => setCropName(e.target.value)}
+                    className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2 text-[#1A201C] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
+                  >
+                    <option value="Rice">Rice (Paddy)</option>
+                    <option value="Cotton">Cotton</option>
+                    <option value="Groundnut">Groundnut (Peanut)</option>
+                    <option value="Maize">Maize (Corn)</option>
+                    <option value="Wheat">Wheat</option>
+                    <option value="Tomato">Tomato</option>
+                    <option value="Soybean">Soybean</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#1A201C] mb-1.5">
+                    Sowing Date
+                  </label>
+                  <input
+                    type="date"
+                    value={sowingDate}
+                    onChange={(e) => setSowingDate(e.target.value)}
+                    aria-label="Irrigation sowing date"
+                    className="w-full bg-white/75 backdrop-blur-md border border-black/[0.08] rounded-2xl px-3.5 py-2 text-[#1A201C] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#245C45]/25"
+                  />
+                </div>
+              </div>
+
+              {/* Auto-Estimated Stage Summary */}
+              <div className="liquid-glass-subtle rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#5C665E]">
+                  Stage:{' '}
+                  <strong className="text-[#245C45]">
+                    {stageEstimate?.estimatedStage?.stageName || growthStage}
+                  </strong>
+                </span>
+                {typeof stageEstimate?.daysAfterSowing === 'number' && (
+                  <span className="text-[11px] font-mono bg-emerald-500/10 text-[#1D4B38] px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                    Day {stageEstimate.daysAfterSowing}
+                  </span>
+                )}
+              </div>
+
+              <div className="liquid-glass-subtle rounded-2xl p-4">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <label className="font-medium text-[#5C665E]">{t('soil_moisture')}</label>
+                  <span className="text-[#1A201C] font-bold tabular-nums text-sm">{soilData.moisture}%</span>
+                </div>
+                <div className="relative h-3.5 bg-black/[0.06] rounded-full overflow-hidden">
                   <div
-                    className={`absolute inset-y-0 left-0 rounded-full transition-all duration-300 ${
-                      soilData.moisture > 60 ? 'bg-[#245C45]' : soilData.moisture > 30 ? 'bg-amber-600' : 'bg-red-600'
+                    className={`absolute inset-y-0 left-0 rounded-full transition-all duration-500 ${
+                      soilData.moisture > 60 ? 'bg-gradient-to-r from-[#245C45] to-emerald-500' : soilData.moisture > 30 ? 'bg-amber-500' : 'bg-red-500'
                     }`}
                     style={{ width: `${soilData.moisture}%` }}
                   />
                 </div>
-                <div className="flex justify-between text-xs text-[#788078] mt-1.5">
-                  <span>0%</span>
-                  <span className="text-[#252B27] font-semibold">{soilData.moisture}%</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={soilData.moisture}
+                  onChange={(e) => setSoilData({ ...soilData, moisture: parseFloat(e.target.value) })}
+                  aria-label="Soil moisture percentage"
+                  className="w-full mt-2.5"
+                />
+                <div className="flex justify-between text-[11px] text-[#5C665E] mt-1">
+                  <span>Dry (0%)</span>
+                  <span>Optimal (60%+)</span>
                   <span>100%</span>
                 </div>
               </div>
             </div>
             <button
               onClick={getIrrigation}
-              className="w-full bg-[#245C45] hover:bg-[#1D4B38] text-white font-medium text-sm py-2.5 rounded-lg transition-colors flex items-center justify-center gap-2"
+              className="ios-pressable w-full bg-[#245C45] hover:bg-[#1D4B38] text-white font-semibold text-sm py-3 rounded-full shadow-sm transition-all flex items-center justify-center gap-2"
             >
               <Droplets size={16} />
-              Get Irrigation Advice
+              {t('get_irrigation_advice')}
             </button>
           </div>
 
-          <div className="bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+          <div className="lg:col-span-7 liquid-glass rounded-[28px] p-5 sm:p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-[#252B27]">Stage-Aware Irrigation Advisory</h3>
-              <span className="text-xs bg-[#F7F8F6] text-[#245C45] px-2.5 py-1 rounded-md border border-[#E5E9E5] font-mono">
+              <h3 className="text-base font-semibold text-[#1A201C]">{t('stage_aware_irrigation')}</h3>
+              <span className="text-xs bg-emerald-500/10 text-[#1D4B38] px-3 py-1 rounded-full border border-emerald-500/20 font-mono">
                 ETc = ET₀ × Kc
               </span>
             </div>
             {irrigationResult ? (
               <div className="space-y-4">
-                <div className="bg-[#F7F8F6] rounded-lg p-3 border border-[#E5E9E5] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-[#788078]">
-                    Active Crop: <strong className="text-[#252B27]">{cropName}</strong> • Stage:{' '}
+                <div className="liquid-glass-subtle rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#5C665E]">
+                    {t('active_crop')}: <strong className="text-[#1A201C]">{cropName}</strong> • {t('stage_label')}:{' '}
                     <strong className="text-[#245C45] capitalize">{irrigationResult.stageInfo?.stageName || growthStage}</strong>
+                    {sowingDate && (
+                      <>
+                        {' '}• Sown: <strong className="text-[#1A201C]">{sowingDate}</strong>
+                      </>
+                    )}
                   </span>
                   <span className={`px-2 py-0.5 rounded-md uppercase font-semibold text-[10px] border ${urgencyColors[irrigationResult.urgency] || ''}`}>
                     {t('urgency')}: {t(irrigationResult.urgency)}
@@ -1362,7 +1734,7 @@ const FarmerDashboard: React.FC = () => {
             ) : (
               <div className="flex flex-col items-center justify-center h-48 text-[#788078]">
                 <Droplets size={40} className="mb-3 opacity-40 text-[#245C45]" />
-                <p className="text-sm">Click "Get Irrigation Advice" to calculate stage-aware water needs</p>
+                <p className="text-sm">{t('irrigation_empty_prompt')}</p>
               </div>
             )}
           </div>

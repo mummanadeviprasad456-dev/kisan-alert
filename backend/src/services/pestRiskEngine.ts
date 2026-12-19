@@ -7,8 +7,11 @@ export interface DailyTempPoint {
 
 export interface OfficialReference {
   name: string;
+  organization: string;
+  publicationDate: string;
   url: string;
   verifiedPortal: boolean;
+  supportsThreshold: boolean;
   scope: string;
 }
 
@@ -23,6 +26,7 @@ export interface PestThermalModel {
   generationDegreeDays: number;
   windowModerateDD: number;
   windowHighDD: number;
+  thresholdValidationStatus: 'literature_supported' | 'requires_local_calibration';
   thresholdReference: string;
   preventiveRecommendations: string[];
   references: OfficialReference[];
@@ -62,8 +66,9 @@ export const PEST_THERMAL_MODELS: PestThermalModel[] = [
     generationDegreeDays: 555,
     windowModerateDD: 75, // ~egg-stage thermal requirement (75-99 DD)
     windowHighDD: 110,
+    thresholdValidationStatus: 'requires_local_calibration',
     thresholdReference:
-      'Lower developmental threshold Tb = 10.0°C (range 10–15°C), upper threshold 35°C, egg stage ~75–99 DD, egg-to-adult ~555–632 DD (ICAR / regional Kharif degree-day models).',
+      'Lower developmental threshold Tb = 10.0°C (literature range 10–15°C), upper threshold 35°C, egg stage ~75–99 DD, egg-to-adult ~555–632 DD (regional Kharif degree-day models; requires local KVK calibration).',
     preventiveRecommendations: [
       'Install pheromone traps (@ 5/ha) for monitoring adult moth activity.',
       'Clip leaf tips before transplanting to remove egg masses if present.',
@@ -72,21 +77,30 @@ export const PEST_THERMAL_MODELS: PestThermalModel[] = [
     ],
     references: [
       {
-        name: 'ICAR-Indian Institute of Rice Research (IIRR)',
+        name: 'ICAR-IIRR Rice Pest Management Portal',
+        organization: 'ICAR-Indian Institute of Rice Research (IIRR)',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://icar-iirr.org/index.php/en/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Official rice research & IPM portal',
       },
       {
-        name: 'ICAR-National Research Institute for Integrated Pest Management (NRIIPM)',
+        name: 'ICAR-NRIIPM Integrated Pest Management Portal',
+        organization: 'ICAR-National Research Institute for Integrated Pest Management',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://nriipm.res.in/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Official ICAR IPM portal',
       },
       {
         name: 'DPPQ&S – Integrated Pest Management Packages',
+        organization: 'Directorate of Plant Protection, Quarantine & Storage (Govt. of India)',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://ppqs.gov.in/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Ministry of Agriculture IPM guidelines',
       },
     ],
@@ -102,8 +116,9 @@ export const PEST_THERMAL_MODELS: PestThermalModel[] = [
     generationDegreeDays: 391,
     windowModerateDD: 36, // ~egg-stage thermal requirement (~35.7 DD)
     windowHighDD: 85,
+    thresholdValidationStatus: 'literature_supported',
     thresholdReference:
-      'Lower developmental threshold Tb = 12.57°C (egg stage ~35.7 DD at 13°C), upper threshold 35°C, egg-to-adult ~391 DD (Du et al., 2020; CABI/ICAR FAW-IPM).',
+      'Lower developmental threshold Tb = 12.57°C (egg stage ~35.7 DD), upper threshold 35°C, egg-to-adult ~391 DD (Du et al., 2020; ICAR-NRIIPM FAW-IPM).',
     preventiveRecommendations: [
       'Scout maize whorls weekly for pinhole/windowpane leaf damage and fresh frass.',
       'Install pheromone traps (@ 5/ha) early to detect moth arrival.',
@@ -113,20 +128,29 @@ export const PEST_THERMAL_MODELS: PestThermalModel[] = [
     references: [
       {
         name: 'ICAR-NRIIPM (FAW-IPM & Pest Surveillance)',
+        organization: 'ICAR-National Research Institute for Integrated Pest Management',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://nriipm.res.in/',
         verifiedPortal: true,
+        supportsThreshold: true,
         scope: 'Official ICAR Fall Armyworm IPM portal',
       },
       {
         name: 'Acharya N.G. Ranga Agricultural University (ANGRAU)',
+        organization: 'ANGRAU Andhra Pradesh',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://angrau.ac.in/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Andhra Pradesh State Agricultural University',
       },
       {
         name: 'DPPQ&S – Plant Protection Guidelines',
+        organization: 'Directorate of Plant Protection, Quarantine & Storage (Govt. of India)',
+        publicationDate: 'Portal verified 2026-12-19',
         url: 'https://ppqs.gov.in/',
         verifiedPortal: true,
+        supportsThreshold: false,
         scope: 'Government of India IPM portal',
       },
     ],

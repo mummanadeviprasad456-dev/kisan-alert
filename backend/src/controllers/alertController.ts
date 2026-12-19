@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { evaluatePersonalizedAlerts } from '../services/alertEngine';
+import { isLocalAlertsEnabled } from './farmerController';
 
 /**
  * POST /api/alerts/evaluate
@@ -8,6 +9,14 @@ import { evaluatePersonalizedAlerts } from '../services/alertEngine';
  */
 export const evaluateAlerts = (req: Request, res: Response) => {
   try {
+    if (!isLocalAlertsEnabled()) {
+      return res.status(403).json({
+        error: 'Alert generation is disabled in production and enabled only in local development.',
+        alertsDisabledInProduction: true,
+        alerts: [],
+      });
+    }
+
     const { lat, lon, locationName, crop, sowingDate, growthStage, acreage, soil, weather, language } = req.body || {};
 
     const parsedLat = typeof lat === 'number' ? lat : typeof lat === 'string' ? parseFloat(lat) : null;

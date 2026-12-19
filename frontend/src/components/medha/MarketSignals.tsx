@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -142,12 +143,18 @@ const MarketSignals: React.FC<MarketSignalsProps> = ({
   const { t } = useLanguage();
 
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
+  const { user } = useAuth();
   const [harvestData, setHarvestData] = useState<HarvestTimingResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [radiusFilterKm, setRadiusFilterKm] = useState<number>(0); // 0 = All Distances
 
   const fetchData = async () => {
+    if (!user) {
+      setLoading(false);
+      setError(t('demo_mode_banner'));
+      return;
+    }
     if (lat === null || lng === null) {
       setLoading(false);
       return;
@@ -238,16 +245,16 @@ const MarketSignals: React.FC<MarketSignalsProps> = ({
 
   if (lat === null || lng === null) {
     return (
-      <div className="bg-white border border-[#E5E9E5] rounded-xl p-8 text-center shadow-xs space-y-4">
+      <div className="liquid-glass rounded-[28px] p-8 text-center space-y-4">
         <MapPin className="w-10 h-10 text-[#245C45] mx-auto opacity-85" />
         <div>
-          <h3 className="text-base font-semibold text-[#252B27] mb-1">Location Required for Nearby Markets</h3>
-          <p className="text-sm text-[#788078] max-w-md mx-auto">
-            Enable device GPS or select your farm location on the map to discover nearby agricultural markets sorted by distance.
+          <h3 className="text-base font-semibold text-[#1A201C] mb-1">{t('location_required_markets')}</h3>
+          <p className="text-sm text-[#5C665E] max-w-md mx-auto">
+            {t('market_location_helper')}
           </p>
         </div>
         {gpsError && (
-          <div className="max-w-md mx-auto flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 text-left">
+          <div className="max-w-md mx-auto flex items-center gap-2 rounded-2xl border border-amber-300/60 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 text-left">
             <AlertTriangle size={14} className="shrink-0" />
             <span>{gpsError}</span>
           </div>
@@ -257,18 +264,18 @@ const MarketSignals: React.FC<MarketSignalsProps> = ({
             <button
               onClick={onRequestLocation}
               disabled={gpsLoading}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#245C45] hover:bg-[#1D4B38] text-white text-sm font-medium transition-colors disabled:opacity-50"
+              className="ios-pressable inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#245C45] hover:bg-[#1D4B38] text-white text-sm font-semibold shadow-sm transition-all disabled:opacity-50"
             >
               <Navigation size={15} className={gpsLoading ? 'animate-pulse' : ''} />
-              {gpsLoading ? 'Locating…' : 'Locate Me'}
+              {gpsLoading ? t('locating') : t('locate_me')}
             </button>
           )}
           {onSelectOnMap && (
             <button
               onClick={onSelectOnMap}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F7F8F6] hover:bg-[#EDF3F0] border border-[#E5E9E5] text-[#252B27] text-sm font-medium transition-colors"
+              className="ios-pressable inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/75 hover:bg-white border border-black/[0.08] text-[#1A201C] text-sm font-medium transition-all"
             >
-              <MapPin size={15} className="text-[#245C45]" /> Select Location on Map
+              <MapPin size={15} className="text-[#245C45]" /> {t('select_location_on_map')}
             </button>
           )}
         </div>
@@ -278,25 +285,25 @@ const MarketSignals: React.FC<MarketSignalsProps> = ({
 
   if (loading) {
     return (
-      <div className="bg-white border border-[#E5E9E5] rounded-xl p-12 flex flex-col items-center justify-center min-h-[320px] shadow-xs">
-        <div className="animate-spin h-9 w-9 border-4 border-[#E5E9E5] border-t-[#245C45] rounded-full mb-3" />
-        <p className="text-[#252B27] text-sm font-medium">Analyzing Regional Mandis &amp; Harvest Timing...</p>
-        <p className="text-xs text-[#788078] mt-1">Comparing distances and benchmark rates across APMCs</p>
+      <div className="liquid-glass rounded-[28px] p-12 flex flex-col items-center justify-center min-h-[320px]">
+        <div className="animate-spin h-9 w-9 border-4 border-black/10 border-t-[#245C45] rounded-full mb-3" />
+        <p className="text-[#1A201C] text-sm font-semibold">{t('market_analyzing')}</p>
+        <p className="text-xs text-[#5C665E] mt-1">{t('market_analyzing_sub')}</p>
       </div>
     );
   }
 
   if (error || !marketData) {
     return (
-      <div className="bg-white border border-[#E5E9E5] rounded-xl p-8 text-center shadow-xs">
+      <div className="liquid-glass rounded-[28px] p-8 text-center">
         <AlertTriangle className="w-10 h-10 text-amber-700 mx-auto mb-3" />
-        <h3 className="text-base font-semibold text-[#252B27] mb-1">Market Data Unavailable</h3>
-        <p className="text-sm text-[#788078] max-w-md mx-auto mb-5">{error}</p>
+        <h3 className="text-base font-semibold text-[#1A201C] mb-1">{t('market_data_unavailable')}</h3>
+        <p className="text-sm text-[#5C665E] max-w-md mx-auto mb-5">{error}</p>
         <button
           onClick={fetchData}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#245C45] hover:bg-[#1D4B38] text-white text-sm font-medium transition-colors"
+          className="ios-pressable inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#245C45] hover:bg-[#1D4B38] text-white text-sm font-semibold shadow-sm transition-all"
         >
-          <RefreshCw size={15} /> Retry Analysis
+          <RefreshCw size={15} /> {t('retry_analysis')}
         </button>
       </div>
     );
@@ -349,8 +356,8 @@ const MarketSignals: React.FC<MarketSignalsProps> = ({
 
       {/* SECTION 1 — HARVEST TIMING CARD */}
       {harvestData && (
-        <div className="bg-white border border-[#E5E9E5] rounded-xl p-6 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-4 border-b border-[#E5E9E5]">
+        <div className="liquid-glass rounded-[28px] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-4 border-b border-black/[0.06]">
             <div>
               <div className="flex items-center gap-2">
                 <Calendar className="text-[#245C45]" size={18} />

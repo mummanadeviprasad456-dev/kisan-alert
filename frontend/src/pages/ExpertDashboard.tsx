@@ -38,7 +38,7 @@ const mockAdvisories = [
 
 const ExpertDashboard: React.FC = () => {
   const { t } = useLanguage();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [advisories, setAdvisories] = useState(mockAdvisories);
   const [selectedAdvisory, setSelectedAdvisory] = useState<typeof mockAdvisories[0] | null>(null);
   const [responseText, setResponseText] = useState('');
@@ -71,69 +71,78 @@ const ExpertDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pt-2">
+      {!user && (
+        <div className="rounded-2xl border border-amber-300/60 bg-amber-500/10 backdrop-blur-md px-4 py-3 text-xs font-medium text-amber-900 flex items-center gap-2">
+          <Clock size={15} className="shrink-0 text-amber-700" />
+          <span>{t('demo_mode_banner')}</span>
+        </div>
+      )}
       {/* Header */}
-      <div className="bg-white rounded-xl border border-[#E5E9E5] p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+      <div className="liquid-glass-elevated rounded-[28px] p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-[#252B27] tracking-tight">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#245C45]/80 mb-1">
+            {t('agronomist_console')}
+          </p>
+          <h2 className="text-2xl font-bold text-[#1A201C] tracking-tight">
             {t('welcome_expert')}, {profile?.name || 'Expert'}
           </h2>
-          <p className="text-[#788078] text-sm mt-0.5">Review and respond to farmer queries</p>
+          <p className="text-[#5C665E] text-sm mt-0.5">{t('expert_subtitle')}</p>
         </div>
-        <span className="text-xs font-medium px-3 py-1 rounded-md bg-[#EDF3F0] text-[#245C45] border border-[#245C45]/20">
-          Agronomist Console
+        <span className="text-xs font-semibold px-3.5 py-2 rounded-full bg-emerald-500/12 text-[#1D4B38] border border-emerald-500/20">
+          {t('agronomist_console')}
         </span>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatsCard title="Total Queries" value={advisories.length} icon={<MessageCircle size={18} />} color="emerald" />
+        <StatsCard title={t('total_queries')} value={advisories.length} icon={<MessageCircle size={18} />} color="emerald" />
         <StatsCard title={t('pending')} value={pendingCount} icon={<Clock size={18} />} color="amber" trend={pendingCount > 0 ? 'up' : 'neutral'} trendValue={`${pendingCount} new`} />
         <StatsCard title={t('resolved')} value={resolvedCount} icon={<CheckCircle size={18} />} color="emerald" />
-        <StatsCard title="Farmers Helped" value={resolvedCount} icon={<User size={18} />} color="blue" />
+        <StatsCard title={t('farmers_helped')} value={resolvedCount} icon={<User size={18} />} color="blue" />
       </div>
 
-      {/* Filter + List */}
+      {/* Filter + List (iOS Split View) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Advisory List */}
-        <div className="lg:col-span-1 bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+        <div className="lg:col-span-1 liquid-glass rounded-[28px] p-5">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-semibold text-[#252B27]">Queries</h3>
-            <div className="flex gap-1 bg-[#F7F8F6] border border-[#E5E9E5] rounded-lg p-1">
+            <h3 className="text-base font-semibold text-[#1A201C]">{t('queries_heading')}</h3>
+            <div className="flex gap-1 bg-black/[0.04] rounded-full p-1">
               {(['all', 'pending', 'resolved'] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors capitalize ${
-                    filter === f ? 'bg-white text-[#245C45] shadow-xs border border-[#E5E9E5]' : 'text-[#788078] hover:text-[#252B27]'
+                  className={`ios-pressable px-3 py-1 rounded-full text-xs font-semibold transition-all capitalize ${
+                    filter === f ? 'bg-white text-[#1D4B38] shadow-xs' : 'text-[#5C665E] hover:text-[#1A201C]'
                   }`}
                 >
-                  {f}
+                  {f === 'all' ? t('filter_all') : t(f)}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="space-y-2 max-h-[600px] overflow-y-auto">
+          <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
             {filteredAdvisories.map((advisory) => (
               <button
                 key={advisory.id}
                 onClick={() => setSelectedAdvisory(advisory)}
-                className={`w-full text-left p-3.5 rounded-lg border transition-colors ${
+                className={`ios-pressable w-full text-left p-3.5 rounded-2xl border transition-all ${
                   selectedAdvisory?.id === advisory.id
-                    ? 'bg-[#EDF3F0] border-[#245C45]/40'
-                    : 'bg-[#F7F8F6]/60 border-[#E5E9E5] hover:bg-[#F7F8F6]'
+                    ? 'bg-emerald-500/12 border-[#245C45]/40 shadow-xs'
+                    : 'bg-white/60 border-white/80 hover:bg-white/90'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-medium text-[#252B27]">{advisory.farmerName}</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-md font-medium capitalize ${
-                    advisory.status === 'pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-[#EDF3F0] text-[#245C45] border border-[#245C45]/20'
+                  <span className="text-sm font-semibold text-[#1A201C]">{advisory.farmerName}</span>
+                  <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-semibold capitalize ${
+                    advisory.status === 'pending' ? 'bg-amber-500/12 text-amber-800 border border-amber-400/30' : 'bg-emerald-500/12 text-[#1D4B38] border border-emerald-500/20'
                   }`}>
                     {advisory.status}
                   </span>
                 </div>
-                <p className="text-xs text-[#788078] line-clamp-2">{advisory.query}</p>
-                <div className="flex items-center gap-2 mt-2 text-[10px] text-[#788078]">
+                <p className="text-xs text-[#5C665E] line-clamp-2">{advisory.query}</p>
+                <div className="flex items-center gap-2 mt-2 text-[10px] text-[#5C665E]">
                   <Sprout size={10} className="text-[#245C45]" /> {advisory.cropType}
                   <span>•</span>
                   <Clock size={10} /> {advisory.createdAt.toLocaleTimeString()}
@@ -144,7 +153,7 @@ const ExpertDashboard: React.FC = () => {
         </div>
 
         {/* Detail View */}
-        <div className="lg:col-span-2 bg-white border border-[#E5E9E5] rounded-xl p-5 shadow-xs">
+        <div className="lg:col-span-2 liquid-glass rounded-[28px] p-5 sm:p-6">
           {selectedAdvisory ? (
             <div className="space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-[#E5E9E5]">

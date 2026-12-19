@@ -2,21 +2,35 @@ import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { auth, db } from '../config/firebase';
 
+export type NormalizedRole = 'farmer' | 'agri_officer' | 'admin';
+
+export const normalizeRole = (rawRole?: unknown): NormalizedRole => {
+  if (typeof rawRole !== 'string') return 'farmer';
+  const cleaned = rawRole.trim().toLowerCase();
+  if (cleaned === 'admin') return 'admin';
+  if (cleaned === 'agri_officer' || cleaned === 'expert') return 'agri_officer';
+  return 'farmer';
+};
+
 export interface AuthenticatedRequest extends Request {
   user?: {
     uid: string;
     email?: string;
     role?: string;
+    rawRole?: string;
   };
 }
 
-const resolveUserRole = async (req: AuthenticatedRequest): Promise<string> => {
-  if (req.user?.role) return req.user.role;
+const resolveUserRole = async (req: AuthenticatedRequest): Promise<NormalizedRole> => {
+  if (req.user?.role) return normalizeRole(req.user.role);
   if (!req.user?.uid) return 'farmer';
   try {
     const snap = await db.collection('users').doc(req.user.uid).get();
-    const role = snap.exists ? snap.data()?.role : null;
-    return typeof role === 'string' ? role : 'farmer';
+    const rawRole = snap.exists ? snap.data()?.role : null;
+    if (req.user) {
+      req.user.rawRole = typeof rawRole === 'string' ? rawRole : 'farmer';
+    }
+    return normalizeRole(rawRole);
   } catch {
     return 'farmer';
   }
@@ -59,13 +73,14 @@ export const verifyFirebaseAuth = async (
  * Restricts an authenticated route to users with one of the allowed roles.
  */
 export const requireRoles = (allowedRoles: string[]) => {
+  const normalizedAllowed = new Set(allowedRoles.map((r) => normalizeRole(r)));
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user?.uid) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
     const role = await resolveUserRole(req);
     req.user.role = role;
-    if (!allowedRoles.includes(role)) {
+    if (!normalizedAllowed.has(role)) {
       return res.status(403).json({ error: 'Forbidden: insufficient role permissions.' });
     }
     return next();
@@ -122,13 +137,18 @@ export const verifyCronOrAdmin = async (
 };
 
 /**
- * Simple in-memory sliding-window rate limiter per IP/user key.
+ * Simple in-memory sliding-window rate limiter per IP/user key and bucket prefix.
  */
-export const createRateLimiter = (windowMs: number, maxRequests: number) => {
+export const createRateLimiter = (
+  windowMs: number,
+  maxRequests: number,
+  bucketPrefix = 'default'
+) => {
   const hits = new Map<string, number[]>();
 
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    const key = req.user?.uid || req.ip || 'unknown';
+    const actor = req.user?.uid || req.ip || 'unknown';
+    const key = `${bucketPrefix}:${actor}`;
     const now = Date.now();
     const recent = (hits.get(key) || []).filter((ts) => now - ts < windowMs);
 
