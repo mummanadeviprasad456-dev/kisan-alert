@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Backend-Node.js%20%2B%20Express-339933?logo=nodedotjs)](https://nodejs.org/)
 [![Firebase](https://img.shields.io/badge/Database-Firebase%20Firestore-FFCA28?logo=firebase)](https://firebase.google.com/)
-[![Google Gemini](https://img.shields.io/badge/AI-Gemini%201.5%20Flash-4285F4?logo=google)](https://ai.google.dev/)
+[![Google Gemini](https://img.shields.io/badge/AI-gemini--3.5--flash--lite-4285F4?logo=google)](https://ai.google.dev/)
 
 ---
 
@@ -27,7 +27,7 @@
 
 ## 💡 About the Project
 
-**Kisan Alert** is designed to empower smallholder and rural farmers across India by delivering actionable, data-driven agricultural insights directly in their native language. Powered by **Google Gemini 1.5 Flash multimodal AI**, native Web Speech APIs, and real-time OpenWeather data, Kisan Alert bridges the gap between complex agritech and user-friendly farmer advisory.
+**Kisan Alert** is designed to empower smallholder and rural farmers across India by delivering actionable, data-driven agricultural insights directly in their native language. Powered by **Google Gemini AI**, **Sarvam AI multilingual voice (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`)**, and real-time OpenWeather data, Kisan Alert bridges the gap between complex agritech and user-friendly farmer advisory.
 
 ---
 
@@ -39,11 +39,11 @@
 | **Backend** | Node.js, Express.js, TypeScript |
 | **Database & Auth** | Firebase Firestore, Firebase Authentication |
 | **Storage** | Firebase Storage |
-| **Artificial Intelligence** | Google Gemini 1.5 Flash (Multimodal & Text models) |
-| **Geospatial & Maps** | Leaflet.js with OpenStreetMap tiles |
+| **Artificial Intelligence** | Google Gemini (`gemini-3.5-flash-lite` multimodal & text) |
+| **Geospatial & Maps** | Leaflet.js with Google Maps Terrain, Satellite & Roadmap tiles |
 | **Weather & Climate** | OpenWeatherMap API & Evapotranspiration ($ET_0$) calculation |
-| **Communication** | Twilio SMS API (Emergency broadcast alerts) |
-| **Voice & Speech** | Web Speech API (`SpeechRecognition` & `SpeechSynthesis`) |
+| **Notifications** | Website-only in-app alerts (Twilio SMS & FCM push disabled for farmer alerts) |
+| **Voice & Speech** | Sarvam AI (`saaras:v4` STT, `sarvam-105b` LLM, `bulbul:v4-flash` TTS) + browser `speechSynthesis` fallback |
 | **Deployment** | Vercel (Frontend), Firebase Hosting / Render (Backend) |
 
 ---
@@ -55,7 +55,7 @@
 * **Disease Detection**: Upload plant/leaf photos to receive diagnostic reports powered by Gemini Vision, detailing both organic and chemical treatment options.
 * **Irrigation Advisory**: Calculates daily crop evapotranspiration ($ET_0$) using live temperature, humidity, and wind speed to recommend precise watering schedules.
 * **Live Weather Insights**: Real-time localized weather monitoring and 5-day forecasts.
-* **Interactive Farm Mapping**: Leaflet-powered map pin selector for pinpointing precise field coordinates.
+* **Interactive Farm Mapping**: Leaflet-powered map selector using Google Maps Terrain, Satellite, and Roadmap tiles for pinpointing precise field coordinates.
 * **Voice Assistant (Kisan Mitra)**: Hands-free voice query input and speech response playback in English, Telugu, and Hindi.
 
 ### 👨‍🔬 Expert Advisory Panel
@@ -65,7 +65,7 @@
 
 ### 🛡️ Admin Control Panel
 * Oversee farmer and expert accounts.
-* Send instant emergency SMS weather/pest broadcast alerts to registered farmers via Twilio.
+* Oversee farmer and expert accounts, review server-side audit logs, and manage role-restricted SMS endpoints (`/api/sms/send`, `/api/sms/bulk`; automated farmer alerts remain website-only).
 * Analytics dashboard displaying resolution rates, active users, and system performance.
 
 ### 🌐 Multilingual Accessibility
@@ -223,28 +223,32 @@ npm run build:frontend
 | `POST` | `/api/ai/crop-recommendation` | Returns AI crop rankings & fertilizer strategy |
 | `POST` | `/api/ai/disease-detection` | Analyzes crop image for disease identification |
 | `POST` | `/api/ai/advisory` | Gemini AI natural language chat response |
-| `POST` | `/api/sms/send` | Dispatches single SMS notification |
-| `POST` | `/api/sms/bulk` | Dispatches bulk weather/pest emergency alerts |
+| `POST` | `/api/ai/sarvam/voice-turn` | Sarvam STT → farmer context → LLM → TTS voice assistant turn |
+| `GET` / `POST` | `/api/farmer/alerts`, `/api/farmer/alerts/evaluate` | Website-only farmer alert history & evaluation |
+| `POST` | `/api/sms/send` | Admin / Agri Officer restricted single-SMS endpoint (farmer alerts remain website-only) |
+| `POST` | `/api/sms/bulk` | Admin / Agri Officer restricted bulk-SMS endpoint (farmer alerts remain website-only) |
+| `GET` | `/api/admin/audit-logs` | Admin-only server-side security audit log retrieval |
 
 ---
 
 ## 🗄️ Database Schema (Firestore)
 
-| Collection | Description & Content |
+| Collection / Path | Description & Content |
 |---|---|
-| `users` | User profile records (Farmer / Expert / Admin roles, profile attributes) |
-| `farms` | Farm field profiles, GPS coordinates, soil metrics (NPK, pH, moisture) |
-| `disease_reports` | Historical image scan reports and Gemini diagnosis findings |
-| `advisories` | Farmer support requests, voice recordings, and expert resolution notes |
-| `alerts` | System broadcast log for emergency SMS and push alerts |
+| `users` | User profile records (roles: `farmer`, `agri_officer`/`expert`, `admin`; preferences & metadata) |
+| `farms` | Farm field profiles (`{uid}_{farmId}`), GPS coordinates, active crop, sowing date, acreage |
+| `users/{uid}/alerts` | Per-farmer website-only alert history (30-day retention, read/unread status, delivery status) |
+| `users/{uid}/pest_history` | Historical daily Growing Degree Days (GDD) and pest-risk records |
+| `users/{uid}/push_subscriptions` | Stored FCM device metadata (push delivery disabled in website-only mode) |
+| `audit_logs` | Server-written security & admin audit trail (admin-only read; all client writes denied in `firestore.rules`) |
 
 ---
 
 ## 🤖 AI & Voice Capabilities
 
-* **Multimodal Crop Diagnosis**: Powered by `gemini-1.5-flash`. Analyzes visual patterns on crop leaves to detect diseases such as Black Spot, Rust, Blight, or Powdery Mildew, providing immediate treatment procedures.
+* **Multimodal Crop Diagnosis**: Powered by Google Gemini Vision with image-quality validation (blur, darkness, non-leaf checks) and an 85% minimum confidence gate before displaying predictions.
 * **Smart Advisory Engine**: Contextual LLM assistant that factors in soil test results, weather forecasts, and crop growth stage.
-* **Native Multilingual Voice Engine**: Utilizes browser-native Web Speech APIs for speech-to-text recognition in `en-IN`, `te-IN`, and `hi-IN`, paired with neural voice text-to-speech playback.
+* **Sarvam Multilingual Voice Pipeline**: Captures audio in the browser via `MediaRecorder` and processes turns through `POST /api/ai/sarvam/voice-turn`: **Sarvam STT (`saaras:v4`) → authenticated farmer context (`voiceContextService`) → Sarvam LLM (`sarvam-105b`) → Sarvam TTS (`bulbul:v4-flash`)**, with browser `window.speechSynthesis` used as a fallback when synthesized audio is unavailable.
 
 ---
 
